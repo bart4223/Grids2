@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grids</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
+<style>
+/* Layout: Werkzeugleiste oben, Werkzeuge+Ebenen links, Arbeitsfläche mit Grid-Fenstern */
+:root{--bg:#eef0f3;--panel:#fff;--ink:#1d2027;--muted:#666d7a;--line:#d5d9e0;--accent:#b5179e;--font:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#15171b;--panel:#21242a;--ink:#e8eaee;--muted:#9ba2ae;--line:#363a43;--accent:#ff5fd2}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#15171b;--panel:#21242a;--ink:#e8eaee;--muted:#9ba2ae;--line:#363a43;--accent:#ff5fd2}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:grid;grid-template:auto 1fr auto/184px 1fr;background:var(--bg);color:var(--ink);font:13px var(--font);user-select:none;-webkit-user-select:none;overflow:hidden}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer}
+button[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+nav{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+nav div,nav label{display:flex;gap:6px;align-items:center}
+aside{padding:12px 16px;background:var(--panel);border-right:1px solid var(--line);overflow:auto;min-height:0}
+aside h2{font-size:11px;color:var(--muted);margin:0 0 6px;font-weight:600}
+.tools,.ops{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:16px}
+.tools button,.ops button{padding:5px 2px;font-size:12px}
+.layer{display:grid;grid-template-columns:22px 1fr auto;gap:6px;align-items:center;margin-bottom:3px}
+.layer input{width:22px;height:22px;padding:0;border:0;background:none}
+.layer button{text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.layer.on button{border-color:var(--accent);font-weight:600}
+.layer span{color:var(--muted);font-variant-numeric:tabular-nums;font-size:11px}
+main{position:relative;overflow:hidden;min-height:0;min-width:0}
+.win{position:absolute;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;resize:both;min-width:220px;min-height:180px;box-shadow:0 2px 8px rgb(0 0 0/.15)}
+.win.active{border-color:var(--accent);box-shadow:0 6px 20px rgb(0 0 0/.25)}
+.win header{display:flex;justify-content:space-between;align-items:center;padding:3px 4px 3px 10px;cursor:move;touch-action:none;border-bottom:1px solid var(--line);font-weight:600}
+.win header button{border:0;padding:0 8px}
+.win canvas{flex:1;min-height:0;width:100%;cursor:crosshair;touch-action:none}
+.win::after{content:"";height:12px}
+footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<nav>
+  <div><button id="newWin">Neues Grid</button><button id="open">Öffnen …</button><button id="save">Speichern</button><input id="file" type="file" accept=".gdf,.json" multiple hidden></div>
+  <div><button id="undo" title="Cmd+Z">Rückgängig</button><button id="redo" title="Umschalt+Cmd+Z">Wiederholen</button></div>
+  <label>Raster <input id="zoom" type="range" min="1" max="64"><span id="zoomValue"></span></label>
+  <label><input id="showGrid" type="checkbox"> Linien</label>
+</nav>
+<aside>
+  <h2>Werkzeug</h2>
+  <div class="tools">
+    <button data-tool="select">Auswahl</button><button data-tool="point">Punkt</button>
+    <button data-tool="line">Linie</button><button data-tool="square">Quadrat</button>
+    <button data-tool="rect">Rechteck</button><button data-tool="circle">Kreis</button>
+    <button data-tool="ellipse">Ellipse</button>
+  </div>
+  <h2>Ebenen (oberste zuerst)</h2>
+  <div class="ops">
+    <button id="addLayer">Neu</button><button id="removeLayer">Entfernen</button>
+    <button id="up">Nach oben</button><button id="down">Nach unten</button>
+    <button id="clearLayer">Leeren</button>
+  </div>
+  <div id="layers"></div>
+</aside>
+<main id="desk"></main>
+<footer id="status" role="status"></footer>
+<script>"use strict";
+(() => {
+  // src/core.ts
+  var MAX_COORD = 8191;
+  var MAX_DISTANCE = 64;
+  var emptySelection = () => ({ pixels: /* @__PURE__ */ new Set(), shapes: /* @__PURE__ */ new Set() });
+  var key = (x, y) => y * 16384 + x;
+  var unkey = (k) => [k % 16384, Math.floor(k / 16384)];
+  var inRange = (x, y) => x >= 0 && y >= 0 && x <= MAX_COORD && y <= MAX_COORD;
+  var clamp = (v) => Math.max(0, Math.min(MAX_COORD, v));
+  var PALETTE = ["#c0392b", "#1f5fbf", "#2e7d32", "#e0a100", "#7b3fa0", "#00838f", "#d35400", "#333333"];
+  function newDoc() {
+    const layer = { id: 1, name: "Ebene 1", color: PALETTE[0], z: 1, pixels: /* @__PURE__ */ new Set(), shapes: [] };
+    return { gridDistance: 12, gridColor: "#d3d3d3", showGrid: true, layers: [layer], activeId: 1, nextId: 2 };
+  }
+  var activeLayer = (d) => d.layers.find((l) => l.id === d.activeId) ?? d.layers[0];
+  var drawOrder = (d) => [...d.layers].sort((a, b) => a.z - b.z);
+  function patchLayer(d, id, change) {
+    return { ...d, layers: d.layers.map((l) => l.id === id ? change(l) : l) };
+  }
+  function addLayer(d) {
+    const z = Math.max(0, ...d.layers.map((l) => l.z)) + 1;
+    const layer = {
+      id: d.nextId,
+      name: `Ebene ${d.nextId}`,
+      color: PALETTE[d.layers.length % PALETTE.length],
+      z,
+      pixels: /* @__PURE__ */ new Set(),
+      shapes: []
+    };
+    return { ...d, layers: [...d.layers, layer], activeId: layer.id, nextId: d.nextId + 1 };
+  }
+  function removeLayer(d, id) {
+    if (d.layers.length < 2) return d;
+    const layers = d.layers.filter((l) => l.id !== id);
+    const activeId = d.activeId === id ? layers[layers.length - 1].id : d.activeId;
+    return { ...d, layers, activeId };
+  }
+  var clearLayer = (d, id) => patchLayer(d, id, (l) => ({ ...l, pixels: /* @__PURE__ */ new Set(), shapes: [] }));
+  var setLayerColor = (d, id, color) => patchLayer(d, id, (l) => ({ ...l, color }));
+  function raiseLayer(d, id, step) {
+    const order = drawOrder(d);
+    const i = order.findIndex((l) => l.id === id);
+    const j = i + step;
+    if (i < 0 || j < 0 || j >= order.length) return d;
+    [order[i], order[j]] = [order[j], order[i]];
+    const z = new Map(order.map((l, n) => [l.id, n + 1]));
+    return { ...d, layers: d.layers.map((l) => ({ ...l, z: z.get(l.id) })) };
+  }
+  function paintCells(d, cells, erase = false) {
+    return patchLayer(d, d.activeId, (l) => {
+      const pixels = new Set(l.pixels);
+      for (const [x, y] of cells) {
+        if (!inRange(x, y)) continue;
+        if (erase) pixels.delete(key(x, y));
+        else pixels.add(key(x, y));
+      }
+      return { ...l, pixels };
+    });
+  }
+  function shapeFromDrag(kind, id, x0, y0, x1, y1) {
+    const dx = Math.abs(x1 - x0);
+    const dy = Math.abs(y1 - y0);
+    const m = Math.max(dx, dy);
+    switch (kind) {
+      case "line":
+        return { id, kind, x1: x0, y1: y0, x2: x1, y2: y1 };
+      case "rect":
+        return { id, kind, x: x0, y: y0, a: 2 * dx, b: 2 * dy };
+      case "square":
+        return { id, kind, x: x0, y: y0, a: 2 * m, b: 2 * m };
+      case "ellipse":
+        return { id, kind, x: x0, y: y0, rx: dx, ry: dy };
+      case "circle":
+        return { id, kind, x: x0, y: y0, rx: m, ry: m };
+    }
+  }
+  function addShape(d, kind, x0, y0, x1, y1) {
+    const shape = shapeFromDrag(kind, d.nextId, x0, y0, x1, y1);
+    const next = patchLayer(d, d.activeId, (l) => ({ ...l, shapes: [...l.shapes, shape] }));
+    return { ...next, nextId: d.nextId + 1 };
+  }
+  function lineCells(x0, y0, x1, y1) {
+    const out = [];
+    const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+    const dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy;
+    for (; ; ) {
+      out.push([x0, y0]);
+      if (x0 === x1 && y0 === y1) return out;
+      const e2 = 2 * err;
+      if (e2 > dy) {
+        err += dy;
+        x0 += sx;
+      }
+      if (e2 < dx) {
+        err += dx;
+        y0 += sy;
+      }
+    }
+  }
+  function shapeCells(s) {
+    if (s.kind === "line") return lineCells(s.x1, s.y1, s.x2, s.y2);
+    if (s.kind === "rect" || s.kind === "square") {
+      const l = s.x - Math.trunc(s.a / 2), t = s.y - Math.trunc(s.b / 2);
+      const r = l + s.a, b = t + s.b;
+      return [...lineCells(l, t, r, t), ...lineCells(r, t, r, b), ...lineCells(l, t, l, b), ...lineCells(l, b, r, b)];
+    }
+    const out = [];
+    const { x, y, rx, ry } = s;
+    const quad = (a, b) => out.push([x + a, y + b], [x - a, y + b], [x - a, y - b], [x + a, y - b]);
+    let dx = 0, dy = ry;
+    const a2 = rx * rx, b2 = ry * ry;
+    let err = b2 - (2 * ry - 1) * a2;
+    do {
+      quad(dx, dy);
+      const e2 = 2 * err;
+      if (e2 < (2 * dx + 1) * b2) {
+        dx++;
+        err += (2 * dx + 1) * b2;
+      }
+      if (e2 > -(2 * dy - 1) * a2) {
+        dy--;
+        err -= (2 * dy - 1) * a2;
+      }
+    } while (dy > 0);
+    dx--;
+    while (dx++ < rx) out.push([x + dx, y], [x - dx, y]);
+    return out;
+  }
+  function hit(l, x, y) {
+    for (let i = l.shapes.length - 1; i >= 0; i--) {
+      const s = l.shapes[i];
+      const centre = s.kind !== "line" && s.x === x && s.y === y;
+      if (centre || shapeCells(s).some(([a, b]) => a === x && b === y)) return { shape: s.id };
+    }
+    return l.pixels.has(key(x, y)) ? { pixel: key(x, y) } : null;
+  }
+  function selectAll(l) {
+    return { pixels: new Set(l.pixels), shapes: new Set(l.shapes.map((s) => s.id)) };
+  }
+  function removeSelected(d, sel) {
+    return patchLayer(d, d.activeId, (l) => ({
+      ...l,
+      pixels: new Set([...l.pixels].filter((k) => !sel.pixels.has(k))),
+      shapes: l.shapes.filter((s) => !sel.shapes.has(s.id))
+    }));
+  }
+  function moveSelected(d, sel, dx, dy) {
+    const moved = /* @__PURE__ */ new Set();
+    const doc = patchLayer(d, d.activeId, (l) => {
+      const pixels = new Set([...l.pixels].filter((k) => !sel.pixels.has(k)));
+      for (const k of sel.pixels) {
+        const [x, y] = unkey(k);
+        const n = key(clamp(x + dx), clamp(y + dy));
+        pixels.add(n);
+        moved.add(n);
+      }
+      const shapes = l.shapes.map((s) => {
+        if (!sel.shapes.has(s.id)) return s;
+        return s.kind === "line" ? { ...s, x1: s.x1 + dx, y1: s.y1 + dy, x2: s.x2 + dx, y2: s.y2 + dy } : { ...s, x: s.x + dx, y: s.y + dy };
+      });
+      return { ...l, pixels, shapes };
+    });
+    return { doc, selection: { pixels: moved, shapes: new Set(sel.shapes) } };
+  }
+  var History = class {
+    constructor(present, limit = 200) {
+      this.present = present;
+      this.limit = limit;
+    }
+    present;
+    limit;
+    past = [];
+    future = [];
+    commit(next, before = this.present) {
+      if (next === before) return;
+      this.past.push(before);
+      if (this.past.length > this.limit) this.past.shift();
+      this.present = next;
+      this.future = [];
+    }
+    undo() {
+      const d = this.past.pop();
+      if (!d) return false;
+      this.future.push(this.present);
+      this.present = d;
+      return true;
+    }
+    redo() {
+      const d = this.future.pop();
+      if (!d) return false;
+      this.past.push(this.present);
+      this.present = d;
+      return true;
+    }
+  };
+
+  // src/files.ts
+  var elements = (n) => Array.from(n.childNodes).filter((c) => c.nodeType === 1);
+  var attr = (n, a) => n.getAttribute?.(a) ?? "";
+  function prop(obj, name) {
+    const v = elements(obj).find((e) => e.nodeName === "void" && attr(e, "property") === name);
+    return v && elements(v)[0];
+  }
+  var text = (obj, name, fallback) => prop(obj, name)?.textContent?.trim() ?? fallback;
+  var num = (obj, name, fallback = 0) => Number(text(obj, name, String(fallback)));
+  var listItems = (list) => list ? elements(list).filter((e) => attr(e, "method") === "add").map((e) => elements(e)[0]).filter(Boolean) : [];
+  var javaColor = (s, fallback) => {
+    const m = /^0x([0-9a-f]{6})/i.exec(s);
+    return m ? `#${m[1].toLowerCase()}` : fallback;
+  };
+  function readGdf(root) {
+    const grid = elements(root).find((e) => e.nodeName === "object" && attr(e, "class") === "Grids.XMLGrid");
+    if (!grid) throw new Error("Das ist keine GDF-Datei: XMLGrid fehlt.");
+    let id = 1;
+    let points = 0;
+    const skipped = {};
+    const current = text(grid, "currentLayer", "");
+    let activeId = 0;
+    const layers = listItems(prop(grid, "layers")).map((o) => {
+      const layerId = id++;
+      const pixels = /* @__PURE__ */ new Set();
+      for (const g of listItems(prop(o, "geometryObjects"))) {
+        const cls = attr(g, "class").split(".").pop() || "unbekannt";
+        const x = Math.round(num(g, "x")), y = Math.round(num(g, "y"));
+        if (cls === "NGPoint2D" && inRange(x, y)) {
+          pixels.add(key(x, y));
+          points++;
+        } else skipped[cls] = (skipped[cls] ?? 0) + 1;
+      }
+      const name = text(o, "name", `LAYER${layerId}`);
+      if (name === current) activeId = layerId;
+      return { id: layerId, name, color: javaColor(text(o, "objectColor", ""), "#000000"), z: num(o, "ZOrder"), pixels, shapes: [] };
+    });
+    if (!layers.length) throw new Error("Die GDF-Datei enthält keine Ebenen.");
+    const doc = {
+      gridDistance: Math.max(1, Math.min(MAX_DISTANCE, num(grid, "gridDistance", 10))),
+      gridColor: javaColor(text(grid, "gridColor", ""), "#d3d3d3"),
+      showGrid: true,
+      layers,
+      activeId: activeId || layers[0].id,
+      nextId: id
+    };
+    return { doc, points, skipped };
+  }
+  function toJson(d) {
+    return JSON.stringify({
+      format: "grids",
+      version: 1,
+      gridDistance: d.gridDistance,
+      gridColor: d.gridColor,
+      showGrid: d.showGrid,
+      activeId: d.activeId,
+      nextId: d.nextId,
+      layers: d.layers.map((l) => ({
+        id: l.id,
+        name: l.name,
+        color: l.color,
+        z: l.z,
+        pixels: [...l.pixels].map(unkey),
+        shapes: l.shapes
+      }))
+    });
+  }
+  function fromJson(src) {
+    const j = JSON.parse(src);
+    if (j.format !== "grids" || j.version !== 1 || !Array.isArray(j.layers) || !j.layers.length)
+      throw new Error("Das ist keine Grids-Datei.");
+    return {
+      gridDistance: j.gridDistance,
+      gridColor: j.gridColor,
+      showGrid: j.showGrid,
+      activeId: j.activeId,
+      nextId: j.nextId,
+      layers: j.layers.map((l) => ({
+        id: l.id,
+        name: String(l.name),
+        color: String(l.color),
+        z: l.z,
+        pixels: new Set(l.pixels.map(([x, y]) => key(x, y))),
+        shapes: l.shapes
+      }))
+    };
+  }
+
+  // src/ui.ts
+  var $ = (id) => document.getElementById(id);
+  var desk = $("desk");
+  var wins = [];
+  var active = null;
+  var tool = "point";
+  var counter = 0;
+  var zTop = 1;
+  var say = (msg) => {
+    $("status").textContent = msg;
+  };
+  function render(w) {
+    const d = w.history.present, p = d.gridDistance, cv = w.canvas;
+    const dpr = window.devicePixelRatio || 1;
+    const W = cv.clientWidth, H = cv.clientHeight;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+      cv.width = Math.round(W * dpr);
+      cv.height = Math.round(H * dpr);
+    }
+    const g = cv.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = "#ffffff";
+    g.fillRect(0, 0, W, H);
+    const cell = (x, y, color, selected) => {
+      const sx = x * p - w.ox, sy = y * p - w.oy;
+      if (sx + p < 0 || sy + p < 0 || sx > W || sy > H) return;
+      g.fillStyle = color;
+      g.fillRect(sx, sy, p, p);
+      if (selected) {
+        g.strokeStyle = "#ff00ff";
+        g.lineWidth = Math.min(2, p / 3);
+        g.strokeRect(sx, sy, p, p);
+      }
+    };
+    for (const l of drawOrder(d)) {
+      const isActive = l.id === d.activeId;
+      for (const k of l.pixels) {
+        const [x, y] = unkey(k);
+        cell(x, y, l.color, isActive && w.selection.pixels.has(k));
+      }
+      for (const s of l.shapes) {
+        const sel = isActive && w.selection.shapes.has(s.id);
+        for (const [x, y] of shapeCells(s)) cell(x, y, l.color, sel);
+        if (sel && s.kind !== "line") cell(s.x, s.y, l.color, true);
+      }
+    }
+    if (d.showGrid && p >= 4) {
+      g.strokeStyle = d.gridColor;
+      g.lineWidth = 1;
+      g.beginPath();
+      for (let x = -(w.ox % p); x <= W; x += p) {
+        g.moveTo(Math.round(x) + 0.5, 0);
+        g.lineTo(Math.round(x) + 0.5, H);
+      }
+      for (let y = -(w.oy % p); y <= H; y += p) {
+        g.moveTo(0, Math.round(y) + 0.5);
+        g.lineTo(W, Math.round(y) + 0.5);
+      }
+      g.stroke();
+    }
+  }
+  function refresh() {
+    for (const w of wins) {
+      w.el.classList.toggle("active", w === active);
+      w.el.querySelector(".title").textContent = (w.dirty ? "• " : "") + w.title;
+      render(w);
+    }
+    const list = $("layers");
+    list.textContent = "";
+    if (!active) return;
+    const d = active.history.present;
+    for (const l of drawOrder(d).reverse()) {
+      const row = document.createElement("div");
+      row.className = "layer" + (l.id === d.activeId ? " on" : "");
+      const color = document.createElement("input");
+      color.type = "color";
+      color.value = l.color;
+      color.id = `color-${l.id}`;
+      color.title = "Farbe der Ebene";
+      color.onchange = () => apply((doc) => setLayerColor(doc, l.id, color.value));
+      const name = document.createElement("button");
+      name.textContent = l.name;
+      name.onclick = () => activate(l.id);
+      const count = document.createElement("span");
+      count.textContent = String(l.pixels.size + l.shapes.length);
+      row.append(color, name, count);
+      list.append(row);
+    }
+    $("zoom").value = String(d.gridDistance);
+    $("zoomValue").textContent = `${d.gridDistance} px`;
+    $("showGrid").checked = d.showGrid;
+  }
+  function apply(command) {
+    if (!active) return;
+    const before = active.history.present;
+    const next = command(before);
+    active.history.commit(next);
+    if (next !== before) active.dirty = true;
+    refresh();
+  }
+  function view(patch) {
+    if (!active) return;
+    active.history.present = { ...active.history.present, ...patch };
+    refresh();
+  }
+  function activate(layerId) {
+    if (!active) return;
+    active.selection = emptySelection();
+    view({ activeId: layerId });
+  }
+  function zoomTo(w, distance, cx = w.canvas.clientWidth / 2, cy = w.canvas.clientHeight / 2) {
+    const old = w.history.present.gridDistance;
+    const next = Math.max(1, Math.min(MAX_DISTANCE, Math.round(distance)));
+    w.ox = Math.max(0, (w.ox + cx) / old * next - cx);
+    w.oy = Math.max(0, (w.oy + cy) / old * next - cy);
+    w.history.present = { ...w.history.present, gridDistance: next };
+    refresh();
+  }
+  function wire(w) {
+    const cv = w.canvas;
+    const at = (e) => {
+      const r = cv.getBoundingClientRect(), p = w.history.present.gridDistance;
+      return [Math.floor((e.clientX - r.left + w.ox) / p), Math.floor((e.clientY - r.top + w.oy) / p)];
+    };
+    cv.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      cv.setPointerCapture(e.pointerId);
+      const before = w.history.present;
+      const [x0, y0] = at(e);
+      let last = [x0, y0];
+      let move = () => {
+      };
+      if (tool === "point") {
+        const erase = activeLayer(before).pixels.has(key(x0, y0));
+        w.history.present = paintCells(before, [[x0, y0]], erase);
+        move = (x, y) => {
+          w.history.present = paintCells(w.history.present, lineCells(last[0], last[1], x, y), erase);
+        };
+      } else if (tool === "select") {
+        let found = hit(activeLayer(before), x0, y0);
+        if (!found) {
+          const other = drawOrder(before).reverse().find((l) => hit(l, x0, y0));
+          if (other) {
+            w.history.present = { ...before, activeId: other.id };
+            w.selection = emptySelection();
+            found = hit(other, x0, y0);
+          }
+        }
+        const has = !!found && (found.shape !== void 0 ? w.selection.shapes.has(found.shape) : w.selection.pixels.has(found.pixel));
+        if (!e.shiftKey && !has) w.selection = emptySelection();
+        if (found) {
+          const pixels = new Set(w.selection.pixels), shapes = new Set(w.selection.shapes);
+          const set = found.shape !== void 0 ? shapes : pixels;
+          const id = found.shape ?? found.pixel;
+          if (e.shiftKey && has) set.delete(id);
+          else set.add(id);
+          w.selection = { pixels, shapes };
+        }
+        const start = w.history.present, sel = w.selection;
+        if (found && !(e.shiftKey && has)) {
+          move = (x, y) => {
+            if (x === x0 && y === y0) {
+              w.history.present = start;
+              w.selection = sel;
+              return;
+            }
+            const r = moveSelected(start, sel, x - x0, y - y0);
+            w.history.present = r.doc;
+            w.selection = r.selection;
+          };
+        }
+      } else {
+        const kind = tool;
+        w.history.present = addShape(before, kind, x0, y0, x0, y0);
+        move = (x, y) => {
+          w.history.present = addShape(before, kind, x0, y0, x, y);
+        };
+      }
+      refresh();
+      const onMove = (ev) => {
+        const [x, y] = at(ev);
+        if (x === last[0] && y === last[1]) return;
+        move(x, y);
+        last = [x, y];
+        say(`Position ${x}, ${y}`);
+        render(w);
+      };
+      const onUp = () => {
+        cv.removeEventListener("pointermove", onMove);
+        cv.removeEventListener("pointerup", onUp);
+        cv.removeEventListener("pointercancel", onUp);
+        const after = w.history.present;
+        const changed = after.layers.some((l, i) => l !== before.layers[i] && (tool !== "select" || last[0] !== x0 || last[1] !== y0));
+        if (changed) {
+          w.history.present = before;
+          w.history.commit(after);
+          w.dirty = true;
+        }
+        refresh();
+      };
+      cv.addEventListener("pointermove", onMove);
+      cv.addEventListener("pointerup", onUp);
+      cv.addEventListener("pointercancel", onUp);
+    });
+    cv.addEventListener("pointermove", (e) => {
+      const [x, y] = at(e);
+      say(`Position ${x}, ${y}`);
+    });
+    cv.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        const r = cv.getBoundingClientRect();
+        const d = w.history.present.gridDistance;
+        zoomTo(w, d + (e.deltaY < 0 ? 1 : -1) * Math.max(1, Math.round(d / 10)), e.clientX - r.left, e.clientY - r.top);
+      } else {
+        w.ox = Math.max(0, w.ox + e.deltaX);
+        w.oy = Math.max(0, w.oy + e.deltaY);
+        render(w);
+      }
+    }, { passive: false });
+  }
+  function focus(w) {
+    if (active === w) return;
+    active = w;
+    w.el.style.zIndex = String(++zTop);
+    refresh();
+  }
+  function openWindow(doc, title) {
+    counter++;
+    const el = document.createElement("section");
+    el.className = "win";
+    el.innerHTML = `<header><span class="title"></span><button class="close" aria-label="Fenster schließen">×</button></header><canvas></canvas>`;
+    const n = wins.length % 6;
+    const width = Math.max(260, Math.min(720, desk.clientWidth - 60));
+    const height = Math.max(240, Math.min(560, desk.clientHeight - 60));
+    Object.assign(el.style, { left: `${12 + n * 28}px`, top: `${12 + n * 28}px`, width: `${width}px`, height: `${height}px`, zIndex: String(++zTop) });
+    desk.append(el);
+    const w = { title: title ?? `Grid ${counter}`, history: new History(doc), selection: emptySelection(), ox: 0, oy: 0, dirty: false, el, canvas: el.querySelector("canvas") };
+    wins.push(w);
+    wire(w);
+    el.addEventListener("pointerdown", () => focus(w), true);
+    const header = el.querySelector("header");
+    header.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("button")) return;
+      header.setPointerCapture(e.pointerId);
+      const sx = e.clientX - el.offsetLeft, sy = e.clientY - el.offsetTop;
+      const onMove = (ev) => {
+        el.style.left = `${Math.max(0, Math.min(desk.clientWidth - 80, ev.clientX - sx))}px`;
+        el.style.top = `${Math.max(0, Math.min(desk.clientHeight - 32, ev.clientY - sy))}px`;
+      };
+      header.addEventListener("pointermove", onMove);
+      header.addEventListener("pointerup", () => header.removeEventListener("pointermove", onMove), { once: true });
+    });
+    const close = el.querySelector(".close");
+    close.onclick = () => {
+      if (w.dirty && !close.dataset.armed) {
+        close.dataset.armed = "1";
+        close.textContent = "Verwerfen?";
+        setTimeout(() => {
+          delete close.dataset.armed;
+          close.textContent = "×";
+        }, 3e3);
+        return;
+      }
+      el.remove();
+      wins.splice(wins.indexOf(w), 1);
+      if (active === w) active = wins[wins.length - 1] ?? null;
+      refresh();
+    };
+    new ResizeObserver(() => render(w)).observe(w.canvas);
+    active = w;
+    refresh();
+    return w;
+  }
+  async function openFile(file) {
+    try {
+      const src = await file.text();
+      const title = file.name.replace(/\.(gdf|json)$/i, "").replace(/\.grids$/i, "");
+      if (/\.gdf$/i.test(file.name)) {
+        const xml = new DOMParser().parseFromString(src, "text/xml");
+        if (xml.querySelector("parsererror")) throw new Error("Die Datei ist kein gültiges XML.");
+        const r = readGdf(xml.documentElement);
+        openWindow(r.doc, title);
+        const skipped = Object.entries(r.skipped).map(([k, n]) => `${n} × ${k}`).join(", ");
+        say(`${r.points} Punkte in ${r.doc.layers.length} Ebenen geladen.` + (skipped ? ` Noch nicht unterstützt und ausgelassen: ${skipped}.` : ""));
+      } else {
+        openWindow(fromJson(src), title);
+        say(`${file.name} geladen.`);
+      }
+    } catch (err) {
+      say(`${file.name} konnte nicht geöffnet werden. ${err.message}`);
+    }
+  }
+  var downloads = null;
+  async function save() {
+    if (!active) return;
+    const w = active;
+    const filename = `${w.title.replace(/[^\p{L}\p{N} ._-]/gu, "_")}.grids.json`;
+    const data = toJson(w.history.present);
+    try {
+      if (downloads) await downloads.save({ filename, data });
+      else if (!window.claude) {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1e3);
+      } else throw new Error("Speichern steht in dieser Ansicht nicht zur Verfügung.");
+      w.dirty = false;
+      say(`${filename} gespeichert.`);
+      refresh();
+    } catch (err) {
+      say(`Nicht gespeichert. ${err.message ?? ""}`);
+    }
+  }
+  function setTool(t) {
+    tool = t;
+    document.querySelectorAll("[data-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === t)));
+  }
+  function undo(redo) {
+    if (!active) return;
+    if (redo ? active.history.redo() : active.history.undo()) {
+      active.selection = emptySelection();
+      active.dirty = true;
+      refresh();
+    }
+  }
+  function deleteSelection() {
+    if (!active) return;
+    const sel = active.selection;
+    if (!sel.pixels.size && !sel.shapes.size) return;
+    active.selection = emptySelection();
+    apply((d) => removeSelected(d, sel));
+  }
+  document.querySelectorAll("[data-tool]").forEach((b) => b.onclick = () => setTool(b.dataset.tool));
+  $("newWin").onclick = () => openWindow(newDoc());
+  $("open").onclick = () => $("file").click();
+  $("file").onchange = (e) => {
+    const input = e.target;
+    Array.from(input.files ?? []).forEach(openFile);
+    input.value = "";
+  };
+  $("save").onclick = () => void save();
+  $("undo").onclick = () => undo(false);
+  $("redo").onclick = () => undo(true);
+  $("addLayer").onclick = () => apply(addLayer);
+  $("removeLayer").onclick = () => {
+    if (active) active.selection = emptySelection();
+    apply((d) => removeLayer(d, d.activeId));
+  };
+  $("clearLayer").onclick = () => {
+    if (active) active.selection = emptySelection();
+    apply((d) => clearLayer(d, d.activeId));
+  };
+  $("up").onclick = () => apply((d) => raiseLayer(d, d.activeId, 1));
+  $("down").onclick = () => apply((d) => raiseLayer(d, d.activeId, -1));
+  $("zoom").oninput = (e) => active && zoomTo(active, Number(e.target.value));
+  $("showGrid").onchange = (e) => view({ showGrid: e.target.checked });
+  desk.addEventListener("dragover", (e) => e.preventDefault());
+  desk.addEventListener("drop", (e) => {
+    e.preventDefault();
+    Array.from(e.dataTransfer?.files ?? []).forEach(openFile);
+  });
+  window.addEventListener("keydown", (e) => {
+    const mod = e.metaKey || e.ctrlKey;
+    const k = e.key.toLowerCase();
+    if (mod && k === "z") {
+      e.preventDefault();
+      undo(e.shiftKey);
+    } else if (mod && k === "s") {
+      e.preventDefault();
+      void save();
+    } else if (mod && k === "o") {
+      e.preventDefault();
+      $("file").click();
+    } else if (mod && k === "a" && active) {
+      e.preventDefault();
+      active.selection = selectAll(activeLayer(active.history.present));
+      setTool("select");
+      refresh();
+    } else if (k === "backspace" || k === "delete") {
+      e.preventDefault();
+      deleteSelection();
+    } else if (k === "escape" && active) {
+      active.selection = emptySelection();
+      refresh();
+    }
+  });
+  function icon() {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 256;
+    const g = cv.getContext("2d");
+    g.fillStyle = "#23262d";
+    g.beginPath();
+    g.roundRect(8, 8, 240, 240, 52);
+    g.fill();
+    const colors = ["#ff00d2", "#740018", "#619df1", "#cccc33", "#cc3333"];
+    [[0, 0, 0], [1, 0, 1], [2, 0, 0], [0, 1, 1], [1, 1, 2], [2, 1, 3], [0, 2, 4], [2, 2, 4]].forEach(([x, y, i]) => {
+      g.fillStyle = colors[i];
+      g.fillRect(52 + x * 54, 52 + y * 54, 46, 46);
+    });
+    return cv.toDataURL("image/png");
+  }
+  setTool("point");
+  openWindow(newDoc());
+  say("Neu: mit dem Punktwerkzeug zeichnen, oder eine GDF-Datei öffnen.");
+  (async () => {
+    if (!window.claude?.use) return;
+    downloads = await claude.use("downloads");
+    const desktop = await claude.use("desktop");
+    desktop?.app?.dock.setIcon(icon()).catch(() => {
+    });
+  })();
+})();
+</script>
+</body>
+</html>

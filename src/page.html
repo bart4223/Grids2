@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grids</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
+<style>
+/* Layout: Werkzeugleiste oben, Werkzeuge+Ebenen links, Arbeitsfläche mit Grid-Fenstern */
+:root{--bg:#eef0f3;--panel:#fff;--ink:#1d2027;--muted:#666d7a;--line:#d5d9e0;--accent:#b5179e;--font:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#15171b;--panel:#21242a;--ink:#e8eaee;--muted:#9ba2ae;--line:#363a43;--accent:#ff5fd2}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#15171b;--panel:#21242a;--ink:#e8eaee;--muted:#9ba2ae;--line:#363a43;--accent:#ff5fd2}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:grid;grid-template:auto 1fr auto/184px 1fr;background:var(--bg);color:var(--ink);font:13px var(--font);user-select:none;-webkit-user-select:none;overflow:hidden}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer}
+button[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+nav{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+nav div,nav label{display:flex;gap:6px;align-items:center}
+aside{padding:12px 16px;background:var(--panel);border-right:1px solid var(--line);overflow:auto;min-height:0}
+aside h2{font-size:11px;color:var(--muted);margin:0 0 6px;font-weight:600}
+.tools,.ops{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:16px}
+.tools button,.ops button{padding:5px 2px;font-size:12px}
+.layer{display:grid;grid-template-columns:22px 1fr auto;gap:6px;align-items:center;margin-bottom:3px}
+.layer input{width:22px;height:22px;padding:0;border:0;background:none}
+.layer button{text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.layer.on button{border-color:var(--accent);font-weight:600}
+.layer span{color:var(--muted);font-variant-numeric:tabular-nums;font-size:11px}
+main{position:relative;overflow:hidden;min-height:0;min-width:0}
+.win{position:absolute;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;resize:both;min-width:220px;min-height:180px;box-shadow:0 2px 8px rgb(0 0 0/.15)}
+.win.active{border-color:var(--accent);box-shadow:0 6px 20px rgb(0 0 0/.25)}
+.win header{display:flex;justify-content:space-between;align-items:center;padding:3px 4px 3px 10px;cursor:move;touch-action:none;border-bottom:1px solid var(--line);font-weight:600}
+.win header button{border:0;padding:0 8px}
+.win canvas{flex:1;min-height:0;width:100%;cursor:crosshair;touch-action:none}
+.win::after{content:"";height:12px}
+footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<nav>
+  <div><button id="newWin">Neues Grid</button><button id="open">Öffnen …</button><button id="save">Speichern</button><input id="file" type="file" accept=".gdf,.json" multiple hidden></div>
+  <div><button id="undo" title="Cmd+Z">Rückgängig</button><button id="redo" title="Umschalt+Cmd+Z">Wiederholen</button></div>
+  <label>Raster <input id="zoom" type="range" min="1" max="64"><span id="zoomValue"></span></label>
+  <label><input id="showGrid" type="checkbox"> Linien</label>
+</nav>
+<aside>
+  <h2>Werkzeug</h2>
+  <div class="tools">
+    <button data-tool="select">Auswahl</button><button data-tool="point">Punkt</button>
+    <button data-tool="line">Linie</button><button data-tool="square">Quadrat</button>
+    <button data-tool="rect">Rechteck</button><button data-tool="circle">Kreis</button>
+    <button data-tool="ellipse">Ellipse</button>
+  </div>
+  <h2>Ebenen (oberste zuerst)</h2>
+  <div class="ops">
+    <button id="addLayer">Neu</button><button id="removeLayer">Entfernen</button>
+    <button id="up">Nach oben</button><button id="down">Nach unten</button>
+    <button id="clearLayer">Leeren</button>
+  </div>
+  <div id="layers"></div>
+</aside>
+<main id="desk"></main>
+<footer id="status" role="status"></footer>
+<script>/*APP*/</script>
+</body>
+</html>

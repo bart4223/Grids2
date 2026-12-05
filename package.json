@@ -1,0 +1,22 @@
+{
+  "name": "grids-app",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "test": "node build.mjs && node --test test/core.test.mjs",
+    "build": "node build.mjs",
+    "check": "tsc"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@xmldom/xmldom": "^0.9.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
