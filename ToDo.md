@@ -20,6 +20,7 @@ Status as of 2026-12-05
 - [x] Point, line, square, rectangle, ellipse, circle
 - [x] Select, move, delete
 - [x] Grid lines and zoom
+- [x] Reset the view to 0,0 (top left)
 - [x] Undo and redo
 
 ## Phase 2 – Files 🟡

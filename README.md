@@ -1,6 +1,6 @@
-# Grids2
+# Grids
 
-Grids2 is a simple graphic tool to draw pixel graphics. This is a rebuild in TypeScript of the original Java/JavaFX application.
+Grids is a simple graphic tool to draw pixel graphics. This is a rebuild in TypeScript of the original Java/JavaFX application.
 
 ## Features
 
@@ -17,12 +17,12 @@ Requires Node.js.
 
 ```sh
 npm install
-npm run build   # creates dist/index.html
+npm run build   # creates dist/Grids.html
 npm run check   # type check
 npm test        # build and run the core tests
 ```
 
-Open `dist/index.html` in a browser to run the app.
+Open `dist/Grids.html` in a browser to run the app.
 
 To also test against the sample file "Battersea Power Station - Grundriss":
 
@@ -40,6 +40,7 @@ GDF_SAMPLE=/path/to/file.gdf npm test
 | Add to or remove from selection | Shift+click |
 | Delete selection | Delete or Backspace |
 | Clear selection | Esc |
+| Reset the view to 0,0 (top left) | button "Zu 0,0" or Cmd+0 |
 | Zoom | Cmd+mouse wheel or slider |
 | Open files | button or drag and drop |
 
@@ -65,4 +66,4 @@ Ctrl works in place of Cmd. The user interface is in German.
 
 ## Legacy version
 
-The original Java application is built on the [Uniwork](https://github.com/bart4223/Uniwork) library and [Uniwork](https://github.com/bart4223/Grids) application.
+The original Java application is built on the [Uniwork](https://github.com/bart4223/Uniwork) library.

@@ -43,6 +43,7 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
   <div><button id="undo" title="Cmd+Z">Rückgängig</button><button id="redo" title="Umschalt+Cmd+Z">Wiederholen</button></div>
   <label>Raster <input id="zoom" type="range" min="1" max="64"><span id="zoomValue"></span></label>
   <label><input id="showGrid" type="checkbox"> Linien</label>
+  <button id="home" title="0,0 wieder links oben (Cmd+0)">Zu 0,0</button>
 </nav>
 <aside>
   <h2>Werkzeug</h2>
@@ -359,6 +360,13 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
   var say = (msg) => {
     $("status").textContent = msg;
   };
+  function resetView() {
+    if (!active) return;
+    active.ox = 0;
+    active.oy = 0;
+    render(active);
+    say("Ansicht zurück auf 0, 0.");
+  }
   function render(w) {
     const d = w.history.present, p = d.gridDistance, cv = w.canvas;
     const dpr = window.devicePixelRatio || 1;
@@ -705,6 +713,7 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
   $("up").onclick = () => apply((d) => raiseLayer(d, d.activeId, 1));
   $("down").onclick = () => apply((d) => raiseLayer(d, d.activeId, -1));
   $("zoom").oninput = (e) => active && zoomTo(active, Number(e.target.value));
+  $("home").onclick = resetView;
   $("showGrid").onchange = (e) => view({ showGrid: e.target.checked });
   desk.addEventListener("dragover", (e) => e.preventDefault());
   desk.addEventListener("drop", (e) => {
@@ -723,6 +732,9 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     } else if (mod && k === "o") {
       e.preventDefault();
       $("file").click();
+    } else if (mod && k === "0") {
+      e.preventDefault();
+      resetView();
     } else if (mod && k === "a" && active) {
       e.preventDefault();
       active.selection = selectAll(activeLayer(active.history.present));

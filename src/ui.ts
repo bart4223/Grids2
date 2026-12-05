@@ -28,6 +28,15 @@ const say = (msg: string) => { $("status").textContent = msg; };
 
 // ---------- Zeichnen ----------
 
+/** Ausgangslage: 0,0 liegt wieder links oben, der Zoom bleibt. */
+function resetView(): void {
+  if (!active) return;
+  active.ox = 0;
+  active.oy = 0;
+  render(active);
+  say("Ansicht zurück auf 0, 0.");
+}
+
 function render(w: Win): void {
   const d = w.history.present, p = d.gridDistance, cv = w.canvas;
   const dpr = window.devicePixelRatio || 1;
@@ -375,6 +384,7 @@ $("clearLayer").onclick = () => { if (active) active.selection = c.emptySelectio
 $("up").onclick = () => apply((d) => c.raiseLayer(d, d.activeId, 1));
 $("down").onclick = () => apply((d) => c.raiseLayer(d, d.activeId, -1));
 $<HTMLInputElement>("zoom").oninput = (e) => active && zoomTo(active, Number((e.target as HTMLInputElement).value));
+$("home").onclick = resetView;
 $<HTMLInputElement>("showGrid").onchange = (e) => view({ showGrid: (e.target as HTMLInputElement).checked });
 
 desk.addEventListener("dragover", (e) => e.preventDefault());
@@ -386,6 +396,7 @@ window.addEventListener("keydown", (e) => {
   if (mod && k === "z") { e.preventDefault(); undo(e.shiftKey); }
   else if (mod && k === "s") { e.preventDefault(); void save(); }
   else if (mod && k === "o") { e.preventDefault(); $<HTMLInputElement>("file").click(); }
+  else if (mod && k === "0") { e.preventDefault(); resetView(); }
   else if (mod && k === "a" && active) {
     e.preventDefault();
     active.selection = c.selectAll(c.activeLayer(active.history.present));
