@@ -7,7 +7,7 @@ Status as of 2026-12-05
 | Milestone | Goal | Phase | Status |
 |---|---|---|---|
 | M1 Draw | Draw on grids in several windows | 1 | ✅ Done |
-| M2 Files | Old and new documents can be opened, saved and exported | 2 | 🟡 In progress |
+| M2 Files | Old and new documents can be opened, saved and exported | 2 | ✅ Done |
 | M3 Pixelate | An image can be imported and pixelated | 3 | ⬜ Open |
 | M4 Mac app | Old scripts run in the installed app | 4 | ⬜ Open (dock icon done early) |
 | M5 Direct save | Files can be overwritten in place | 5 | ⬜ Optional |
@@ -23,14 +23,14 @@ Status as of 2026-12-05
 - [x] Reset the view to 0,0 (top left)
 - [x] Undo and redo
 
-## Phase 2 – Files 🟡
+## Phase 2 – Files ✅
 
 - [x] Import points and layers from old GDF files
 - [x] Own JSON format (`*.grids.json`)
-- [x] Save as download (tested in a local browser only)
-- [ ] Test opening and saving in the installed Mac app
-- [ ] GDF import for lines, rectangles and ellipses (needs a sample file)
-- [ ] PNG export with selectable size
+- [x] Save as download
+- [x] Test opening (GDF, JSON) and saving in the installed Mac app
+- [x] GDF import for lines, rectangles, squares, ellipses and circles
+- [x] PNG export with selectable size
 
 ## Phase 3 – Images ⬜
 

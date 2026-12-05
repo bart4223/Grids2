@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<java version="21.0.13.1" class="java.beans.XMLDecoder">
+ <object class="Grids.XMLGrid">
+  <void property="currentLayer">
+   <string>LAYER1</string>
+  </void>
+  <void property="gridColor">
+   <string>0xd3d3d3ff</string>
+  </void>
+  <void property="gridDistance">
+   <int>10</int>
+  </void>
+  <void property="layers">
+   <object class="java.util.ArrayList">
+    <void method="add">
+     <object class="Grids.XMLLayer">
+      <void property="geometryObjects">
+       <object class="java.util.ArrayList">
+        <void method="add">
+         <object class="Uniwork.Graphics.NGPoint2D">
+          <void property="x">
+           <double>1.0</double>
+          </void>
+          <void property="y">
+           <double>2.0</double>
+          </void>
+         </object>
+        </void>
+        <void method="add">
+         <object class="Uniwork.Graphics.NGLine2D">
+          <void property="AX">
+           <double>3.0</double>
+          </void>
+          <void property="AY">
+           <double>4.0</double>
+          </void>
+          <void property="BX">
+           <double>20.0</double>
+          </void>
+          <void property="BY">
+           <double>9.0</double>
+          </void>
+         </object>
+        </void>
+        <void method="add">
+         <object class="Uniwork.Graphics.NGRectangle">
+          <void property="a">
+           <double>8.0</double>
+          </void>
+          <void property="b">
+           <double>6.0</double>
+          </void>
+          <void property="middlePointX">
+           <double>30.0</double>
+          </void>
+          <void property="middlePointY">
+           <double>31.0</double>
+          </void>
+         </object>
+        </void>
+        <void method="add">
+         <object class="Uniwork.Graphics.NGQuadrat">
+          <void property="a">
+           <double>10.0</double>
+          </void>
+          <void property="middlePointX">
+           <double>50.0</double>
+          </void>
+          <void property="middlePointY">
+           <double>51.0</double>
+          </void>
+         </object>
+        </void>
+        <void method="add">
+         <object class="Uniwork.Graphics.NGCircle">
+          <void property="middlePointX">
+           <double>60.0</double>
+          </void>
+          <void property="middlePointY">
+           <double>61.0</double>
+          </void>
+          <void property="radius">
+           <double>7.0</double>
+          </void>
+         </object>
+        </void>
+        <void method="add">
+         <object class="Uniwork.Graphics.NGEllipse">
+          <void property="middlePointX">
+           <double>80.0</double>
+          </void>
+          <void property="middlePointY">
+           <double>81.0</double>
+          </void>
+          <void property="radiusX">
+           <double>9.0</double>
+          </void>
+          <void property="radiusY">
+           <double>4.0</double>
+          </void>
+         </object>
+        </void>
+        <void method="add">
+         <object class="Uniwork.Graphics.NGLine2D">
+          <void property="BY">
+           <double>5.0</double>
+          </void>
+         </object>
+        </void>
+        <void method="add">
+         <object class="Uniwork.Graphics.NGCircle">
+          <void property="middlePointY">
+           <double>40.0</double>
+          </void>
+          <void property="radius">
+           <double>3.0</double>
+          </void>
+         </object>
+        </void>
+       </object>
+      </void>
+      <void property="name">
+       <string>LAYER1</string>
+      </void>
+      <void property="objectColor">
+       <string>0xff0000ff</string>
+      </void>
+     </object>
+    </void>
+   </object>
+  </void>
+ </object>
+</java>

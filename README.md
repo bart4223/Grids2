@@ -8,8 +8,9 @@ Grids is a simple graphic tool to draw pixel graphics. This is a rebuild in Type
 - Layers with individual colors and drawing order
 - Tools: selection, point, line, square, rectangle, circle, ellipse
 - Zoom, optional grid lines, undo/redo
-- Opens legacy `.gdf` files (points only for now)
+- Opens legacy `.gdf` files (points, lines, rectangles, squares, ellipses, circles)
 - Saves and opens `.grids.json`
+- PNG export, cropped to the drawing, 1 to 32 pixels per grid cell, with or without grid
 
 ## Build
 
@@ -53,16 +54,14 @@ Ctrl works in place of Cmd. The user interface is in German.
 | `src/core.ts` | domain model and commands, no DOM |
 | `src/files.ts` | GDF import and JSON format |
 | `src/ui.ts`, `src/page.html` | user interface |
-| `test/` | tests for the core and file formats |
+| `test/` | tests for the core and file formats; `formen.gdf` was written by Java's `XMLEncoder` from the legacy classes |
 
 ## Roadmap
 
-- PNG export
 - Image import with and without color quantization
 - MegaPixel pixelation and grid analysis
 - Scripts, compatible with the old commands (e.g. `Grid.SetGridDistance 2`)
 - Mac application menu
-- GDF import for lines, rectangles and ellipses
 
 ## Legacy version
 

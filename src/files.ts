@@ -31,30 +31,63 @@ const javaColor = (s: string, fallback: string): string => {
   return m ? `#${m[1].toLowerCase()}` : fallback;
 };
 
-export interface ImportResult { doc: Doc; points: number; skipped: Record<string, number> }
+/** Formklassen aus Uniwork.Graphics. Liefert null für unbekannte Klassen. */
+function readShape(cls: string, g: XNode, id: number): Shape | null {
+  const at = (name: string) => Math.round(num(g, name));
+  const size = (name: string, fallback = 0) => Math.trunc(num(g, name, fallback));
+  switch (cls) {
+    case "NGLine2D":
+      return { id, kind: "line", x1: at("AX"), y1: at("AY"), x2: at("BX"), y2: at("BY") };
+    case "NGRectangle":
+      return { id, kind: "rect", x: at("middlePointX"), y: at("middlePointY"), a: size("a"), b: size("b") };
+    case "NGQuadrat": {
+      const a = size("a", num(g, "b"));
+      return { id, kind: "square", x: at("middlePointX"), y: at("middlePointY"), a, b: a };
+    }
+    case "NGEllipse":
+      return { id, kind: "ellipse", x: at("middlePointX"), y: at("middlePointY"), rx: size("radiusX"), ry: size("radiusY") };
+    case "NGCircle": {
+      const r = size("radius", num(g, "radiusX"));
+      return { id, kind: "circle", x: at("middlePointX"), y: at("middlePointY"), rx: r, ry: r };
+    }
+    default:
+      return null;
+  }
+}
+
+export interface ImportResult { doc: Doc; points: number; shapes: number; skipped: Record<string, number> }
 
 export function readGdf(root: XNode): ImportResult {
   const grid = elements(root).find((e) => e.nodeName === "object" && attr(e, "class") === "Grids.XMLGrid");
   if (!grid) throw new Error("Das ist keine GDF-Datei: XMLGrid fehlt.");
-  let id = 1;
+  const items = listItems(prop(grid, "layers"));
+  // Ebenen bekommen die IDs 1..n, Formen zählen danach weiter.
+  let nextShapeId = items.length + 1;
   let points = 0;
+  let shapeCount = 0;
   const skipped: Record<string, number> = {};
   const current = text(grid, "currentLayer", "");
   let activeId = 0;
-  const layers: Layer[] = listItems(prop(grid, "layers")).map((o) => {
-    const layerId = id++;
+  const layers: Layer[] = items.map((o, index) => {
+    const layerId = index + 1;
     const pixels = new Set<number>();
+    const shapes: Shape[] = [];
     for (const g of listItems(prop(o, "geometryObjects"))) {
       const cls = attr(g, "class").split(".").pop() || "unbekannt";
       const x = Math.round(num(g, "x")), y = Math.round(num(g, "y"));
-      if (cls === "NGPoint2D" && inRange(x, y)) {
+      const shape = readShape(cls, g, nextShapeId);
+      if (shape) {
+        shapes.push(shape);
+        nextShapeId++;
+        shapeCount++;
+      } else if (cls === "NGPoint2D" && inRange(x, y)) {
         pixels.add(key(x, y));
         points++;
       } else skipped[cls] = (skipped[cls] ?? 0) + 1;
     }
     const name = text(o, "name", `LAYER${layerId}`);
     if (name === current) activeId = layerId;
-    return { id: layerId, name, color: javaColor(text(o, "objectColor", ""), "#000000"), z: num(o, "ZOrder"), pixels, shapes: [] };
+    return { id: layerId, name, color: javaColor(text(o, "objectColor", ""), "#000000"), z: num(o, "ZOrder"), pixels, shapes };
   });
   if (!layers.length) throw new Error("Die GDF-Datei enthält keine Ebenen.");
   const doc: Doc = {
@@ -63,9 +96,9 @@ export function readGdf(root: XNode): ImportResult {
     showGrid: true,
     layers,
     activeId: activeId || layers[0].id,
-    nextId: id,
+    nextId: nextShapeId,
   };
-  return { doc, points, skipped };
+  return { doc, points, shapes: shapeCount, skipped };
 }
 
 // ---------- eigenes JSON-Format ----------

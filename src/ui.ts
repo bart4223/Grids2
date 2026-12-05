@@ -91,6 +91,7 @@ function refresh(): void {
   }
   const list = $("layers");
   list.textContent = "";
+  if (!$("pngPanel").hidden) updatePngPanel();
   if (!active) return;
   const d = active.history.present;
   for (const l of c.drawOrder(d).reverse()) {
@@ -309,7 +310,7 @@ async function openFile(file: File): Promise<void> {
       const r = readGdf(xml.documentElement as unknown as XNode);
       openWindow(r.doc, title);
       const skipped = Object.entries(r.skipped).map(([k, n]) => `${n} × ${k}`).join(", ");
-      say(`${r.points} Punkte in ${r.doc.layers.length} Ebenen geladen.` + (skipped ? ` Noch nicht unterstützt und ausgelassen: ${skipped}.` : ""));
+      say(`${r.points} Punkte und ${r.shapes} Formen in ${r.doc.layers.length} Ebenen geladen.` + (skipped ? ` Noch nicht unterstützt und ausgelassen: ${skipped}.` : ""));
     } else {
       openWindow(fromJson(src), title);
       say(`${file.name} geladen.`);
@@ -321,26 +322,78 @@ async function openFile(file: File): Promise<void> {
 
 let downloads: any = null;
 
-async function save(): Promise<void> {
-  if (!active) return;
-  const w = active;
-  const filename = `${w.title.replace(/[^\p{L}\p{N} ._-]/gu, "_")}.grids.json`;
-  const data = toJson(w.history.present);
+const baseName = (w: Win) => w.title.replace(/[^\p{L}\p{N} ._-]/gu, "_");
+
+/** Speichert über Claude, außerhalb von Claude als gewöhnlicher Download. */
+async function offer(filename: string, data: Blob): Promise<boolean> {
   try {
     if (downloads) await downloads.save({ filename, data });
     else if (!(window as any).claude) {
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+      a.href = URL.createObjectURL(data);
       a.download = filename;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } else throw new Error("Speichern steht in dieser Ansicht nicht zur Verfügung.");
-    w.dirty = false;
     say(`${filename} gespeichert.`);
-    refresh();
+    return true;
   } catch (err) {
     say(`Nicht gespeichert. ${(err as Error).message ?? ""}`);
+    return false;
   }
+}
+
+async function save(): Promise<void> {
+  if (!active) return;
+  const w = active;
+  const data = new Blob([toJson(w.history.present)], { type: "application/json" });
+  if (await offer(`${baseName(w)}.grids.json`, data)) {
+    w.dirty = false;
+    refresh();
+  }
+}
+
+// ---------- PNG-Export ----------
+
+const MAX_SIDE = 8192, MAX_AREA = 40_000_000;
+
+function pngSize(): { pic: c.Picture; scale: number; width: number; height: number; ok: boolean } | null {
+  const pic = active && c.picture(active.history.present);
+  if (!pic) return null;
+  const scale = Number($<HTMLSelectElement>("pngScale").value);
+  const width = pic.width * scale, height = pic.height * scale;
+  return { pic, scale, width, height, ok: width <= MAX_SIDE && height <= MAX_SIDE && width * height <= MAX_AREA };
+}
+
+function updatePngPanel(): void {
+  const s = pngSize();
+  $("pngInfo").textContent = !s ? "Das Grid ist leer." : `${s.width} × ${s.height} px` + (s.ok ? "" : " ist zu groß.");
+  $<HTMLButtonElement>("pngSave").disabled = !s?.ok;
+}
+
+async function exportPng(): Promise<void> {
+  const s = pngSize(), w = active;
+  if (!s || !s.ok || !w) return;
+  const withGrid = $<HTMLInputElement>("pngGrid").checked;
+  const cv = document.createElement("canvas");
+  cv.width = s.width;
+  cv.height = s.height;
+  const g = cv.getContext("2d")!;
+  // Wie in der Java-Version: ohne Raster transparent, mit Raster weißer Grund.
+  if (withGrid) { g.fillStyle = "#ffffff"; g.fillRect(0, 0, s.width, s.height); }
+  for (const cell of s.pic.cells) {
+    g.fillStyle = cell.color;
+    g.fillRect((cell.x - s.pic.x) * s.scale, (cell.y - s.pic.y) * s.scale, s.scale, s.scale);
+  }
+  if (withGrid && s.scale >= 4) {
+    g.fillStyle = w.history.present.gridColor;
+    for (let x = 0; x < s.width; x += s.scale) g.fillRect(x, 0, 1, s.height);
+    for (let y = 0; y < s.height; y += s.scale) g.fillRect(0, y, s.width, 1);
+  }
+  const blob = await new Promise<Blob | null>((done) => cv.toBlob(done, "image/png"));
+  if (!blob) { say("Das Bild konnte nicht erzeugt werden."); return; }
+  $("pngPanel").hidden = true;
+  await offer(`${baseName(w)}.png`, blob);
 }
 
 // ---------- Bedienung ----------
@@ -376,6 +429,10 @@ $<HTMLInputElement>("file").onchange = (e) => {
   input.value = "";
 };
 $("save").onclick = () => void save();
+$("png").onclick = () => { $("pngPanel").hidden = !$("pngPanel").hidden; updatePngPanel(); };
+$("pngScale").onchange = updatePngPanel;
+$("pngSave").onclick = () => void exportPng();
+$("pngCancel").onclick = () => { $("pngPanel").hidden = true; };
 $("undo").onclick = () => undo(false);
 $("redo").onclick = () => undo(true);
 $("addLayer").onclick = () => apply(c.addLayer);
@@ -403,6 +460,7 @@ window.addEventListener("keydown", (e) => {
     setTool("select");
     refresh();
   } else if (k === "backspace" || k === "delete") { e.preventDefault(); deleteSelection(); }
+  else if (k === "escape" && !$("pngPanel").hidden) { $("pngPanel").hidden = true; }
   else if (k === "escape" && active) { active.selection = c.emptySelection(); refresh(); }
 });
 

@@ -34,12 +34,18 @@ main{position:relative;overflow:hidden;min-height:0;min-width:0}
 .win header button{border:0;padding:0 8px}
 .win canvas{flex:1;min-height:0;width:100%;cursor:crosshair;touch-action:none}
 .win::after{content:"";height:12px}
+#pngPanel{position:fixed;top:52px;left:200px;z-index:100000;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgb(0 0 0/.25)}
+#pngPanel[hidden]{display:none}
+#pngPanel label,#pngPanel div{display:flex;gap:6px;align-items:center}
+#pngPanel p{margin:0;color:var(--muted)}
+#pngPanel select{font:inherit}
+button:disabled{opacity:.5;cursor:default}
 footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
 <nav>
-  <div><button id="newWin">Neues Grid</button><button id="open">Öffnen …</button><button id="save">Speichern</button><input id="file" type="file" multiple hidden></div>
+  <div><button id="newWin">Neues Grid</button><button id="open">Öffnen …</button><button id="save">Speichern</button><button id="png">PNG …</button><input id="file" type="file" multiple hidden></div>
   <div><button id="undo" title="Cmd+Z">Rückgängig</button><button id="redo" title="Umschalt+Cmd+Z">Wiederholen</button></div>
   <label>Raster <input id="zoom" type="range" min="1" max="64"><span id="zoomValue"></span></label>
   <label><input id="showGrid" type="checkbox"> Linien</label>
@@ -62,6 +68,14 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
   <div id="layers"></div>
 </aside>
 <main id="desk"></main>
+<section id="pngPanel" aria-label="PNG-Export" hidden>
+  <label>Pixel je Rasterpunkt
+    <select id="pngScale"><option>1</option><option>2</option><option>4</option><option selected>8</option><option>16</option><option>32</option></select>
+  </label>
+  <label><input id="pngGrid" type="checkbox"> mit Raster (weißer Grund)</label>
+  <p id="pngInfo"></p>
+  <div><button id="pngSave">Exportieren</button><button id="pngCancel">Abbrechen</button></div>
+</section>
 <footer id="status" role="status"></footer>
 <script>/*APP*/</script>
 </body>

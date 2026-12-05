@@ -157,6 +157,29 @@ export function shapeCells(s: Shape): [number, number][] {
   return out;
 }
 
+export interface Picture {
+  x: number; y: number; width: number; height: number; // Ausschnitt in Rasterpunkten
+  cells: { x: number; y: number; color: string }[];    // in Zeichenreihenfolge
+}
+
+/** Alles Gezeichnete, auf den belegten Bereich zugeschnitten. null, wenn das Dokument leer ist. */
+export function picture(d: Doc): Picture | null {
+  const cells: Picture["cells"] = [];
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  const add = (x: number, y: number, color: string) => {
+    if (!inRange(x, y)) return;
+    cells.push({ x, y, color });
+    left = Math.min(left, x); top = Math.min(top, y);
+    right = Math.max(right, x); bottom = Math.max(bottom, y);
+  };
+  for (const l of drawOrder(d)) {
+    for (const k of l.pixels) add(...unkey(k), l.color);
+    for (const s of l.shapes) for (const [x, y] of shapeCells(s)) add(x, y, l.color);
+  }
+  if (!cells.length) return null;
+  return { x: left, y: top, width: right - left + 1, height: bottom - top + 1, cells };
+}
+
 /** Trefferprüfung: Pixel exakt, Formen an jeder gezeichneten Zelle oder am Mittelpunkt. */
 export function hit(l: Layer, x: number, y: number): { pixel?: number; shape?: number } | null {
   for (let i = l.shapes.length - 1; i >= 0; i--) {

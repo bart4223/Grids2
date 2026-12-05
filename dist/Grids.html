@@ -34,12 +34,18 @@ main{position:relative;overflow:hidden;min-height:0;min-width:0}
 .win header button{border:0;padding:0 8px}
 .win canvas{flex:1;min-height:0;width:100%;cursor:crosshair;touch-action:none}
 .win::after{content:"";height:12px}
+#pngPanel{position:fixed;top:52px;left:200px;z-index:100000;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgb(0 0 0/.25)}
+#pngPanel[hidden]{display:none}
+#pngPanel label,#pngPanel div{display:flex;gap:6px;align-items:center}
+#pngPanel p{margin:0;color:var(--muted)}
+#pngPanel select{font:inherit}
+button:disabled{opacity:.5;cursor:default}
 footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
 <nav>
-  <div><button id="newWin">Neues Grid</button><button id="open">Öffnen …</button><button id="save">Speichern</button><input id="file" type="file" multiple hidden></div>
+  <div><button id="newWin">Neues Grid</button><button id="open">Öffnen …</button><button id="save">Speichern</button><button id="png">PNG …</button><input id="file" type="file" multiple hidden></div>
   <div><button id="undo" title="Cmd+Z">Rückgängig</button><button id="redo" title="Umschalt+Cmd+Z">Wiederholen</button></div>
   <label>Raster <input id="zoom" type="range" min="1" max="64"><span id="zoomValue"></span></label>
   <label><input id="showGrid" type="checkbox"> Linien</label>
@@ -62,6 +68,14 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
   <div id="layers"></div>
 </aside>
 <main id="desk"></main>
+<section id="pngPanel" aria-label="PNG-Export" hidden>
+  <label>Pixel je Rasterpunkt
+    <select id="pngScale"><option>1</option><option>2</option><option>4</option><option selected>8</option><option>16</option><option>32</option></select>
+  </label>
+  <label><input id="pngGrid" type="checkbox"> mit Raster (weißer Grund)</label>
+  <p id="pngInfo"></p>
+  <div><button id="pngSave">Exportieren</button><button id="pngCancel">Abbrechen</button></div>
+</section>
 <footer id="status" role="status"></footer>
 <script>"use strict";
 (() => {
@@ -193,6 +207,24 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     while (dx++ < rx) out.push([x + dx, y], [x - dx, y]);
     return out;
   }
+  function picture(d) {
+    const cells = [];
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    const add = (x, y, color) => {
+      if (!inRange(x, y)) return;
+      cells.push({ x, y, color });
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = Math.max(bottom, y);
+    };
+    for (const l of drawOrder(d)) {
+      for (const k of l.pixels) add(...unkey(k), l.color);
+      for (const s of l.shapes) for (const [x, y] of shapeCells(s)) add(x, y, l.color);
+    }
+    if (!cells.length) return null;
+    return { x: left, y: top, width: right - left + 1, height: bottom - top + 1, cells };
+  }
   function hit(l, x, y) {
     for (let i = l.shapes.length - 1; i >= 0; i--) {
       const s = l.shapes[i];
@@ -275,28 +307,58 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     const m = /^0x([0-9a-f]{6})/i.exec(s);
     return m ? `#${m[1].toLowerCase()}` : fallback;
   };
+  function readShape(cls, g, id) {
+    const at = (name) => Math.round(num(g, name));
+    const size = (name, fallback = 0) => Math.trunc(num(g, name, fallback));
+    switch (cls) {
+      case "NGLine2D":
+        return { id, kind: "line", x1: at("AX"), y1: at("AY"), x2: at("BX"), y2: at("BY") };
+      case "NGRectangle":
+        return { id, kind: "rect", x: at("middlePointX"), y: at("middlePointY"), a: size("a"), b: size("b") };
+      case "NGQuadrat": {
+        const a = size("a", num(g, "b"));
+        return { id, kind: "square", x: at("middlePointX"), y: at("middlePointY"), a, b: a };
+      }
+      case "NGEllipse":
+        return { id, kind: "ellipse", x: at("middlePointX"), y: at("middlePointY"), rx: size("radiusX"), ry: size("radiusY") };
+      case "NGCircle": {
+        const r = size("radius", num(g, "radiusX"));
+        return { id, kind: "circle", x: at("middlePointX"), y: at("middlePointY"), rx: r, ry: r };
+      }
+      default:
+        return null;
+    }
+  }
   function readGdf(root) {
     const grid = elements(root).find((e) => e.nodeName === "object" && attr(e, "class") === "Grids.XMLGrid");
     if (!grid) throw new Error("Das ist keine GDF-Datei: XMLGrid fehlt.");
-    let id = 1;
+    const items = listItems(prop(grid, "layers"));
+    let nextShapeId = items.length + 1;
     let points = 0;
+    let shapeCount = 0;
     const skipped = {};
     const current = text(grid, "currentLayer", "");
     let activeId = 0;
-    const layers = listItems(prop(grid, "layers")).map((o) => {
-      const layerId = id++;
+    const layers = items.map((o, index) => {
+      const layerId = index + 1;
       const pixels = /* @__PURE__ */ new Set();
+      const shapes = [];
       for (const g of listItems(prop(o, "geometryObjects"))) {
         const cls = attr(g, "class").split(".").pop() || "unbekannt";
         const x = Math.round(num(g, "x")), y = Math.round(num(g, "y"));
-        if (cls === "NGPoint2D" && inRange(x, y)) {
+        const shape = readShape(cls, g, nextShapeId);
+        if (shape) {
+          shapes.push(shape);
+          nextShapeId++;
+          shapeCount++;
+        } else if (cls === "NGPoint2D" && inRange(x, y)) {
           pixels.add(key(x, y));
           points++;
         } else skipped[cls] = (skipped[cls] ?? 0) + 1;
       }
       const name = text(o, "name", `LAYER${layerId}`);
       if (name === current) activeId = layerId;
-      return { id: layerId, name, color: javaColor(text(o, "objectColor", ""), "#000000"), z: num(o, "ZOrder"), pixels, shapes: [] };
+      return { id: layerId, name, color: javaColor(text(o, "objectColor", ""), "#000000"), z: num(o, "ZOrder"), pixels, shapes };
     });
     if (!layers.length) throw new Error("Die GDF-Datei enthält keine Ebenen.");
     const doc = {
@@ -305,9 +367,9 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
       showGrid: true,
       layers,
       activeId: activeId || layers[0].id,
-      nextId: id
+      nextId: nextShapeId
     };
-    return { doc, points, skipped };
+    return { doc, points, shapes: shapeCount, skipped };
   }
   function toJson(d) {
     return JSON.stringify({
@@ -425,6 +487,7 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     }
     const list = $("layers");
     list.textContent = "";
+    if (!$("pngPanel").hidden) updatePngPanel();
     if (!active) return;
     const d = active.history.present;
     for (const l of drawOrder(d).reverse()) {
@@ -640,7 +703,7 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
         const r = readGdf(xml.documentElement);
         openWindow(r.doc, title);
         const skipped = Object.entries(r.skipped).map(([k, n]) => `${n} × ${k}`).join(", ");
-        say(`${r.points} Punkte in ${r.doc.layers.length} Ebenen geladen.` + (skipped ? ` Noch nicht unterstützt und ausgelassen: ${skipped}.` : ""));
+        say(`${r.points} Punkte und ${r.shapes} Formen in ${r.doc.layers.length} Ebenen geladen.` + (skipped ? ` Noch nicht unterstützt und ausgelassen: ${skipped}.` : ""));
       } else {
         openWindow(fromJson(src), title);
         say(`${file.name} geladen.`);
@@ -650,26 +713,75 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     }
   }
   var downloads = null;
-  async function save() {
-    if (!active) return;
-    const w = active;
-    const filename = `${w.title.replace(/[^\p{L}\p{N} ._-]/gu, "_")}.grids.json`;
-    const data = toJson(w.history.present);
+  var baseName = (w) => w.title.replace(/[^\p{L}\p{N} ._-]/gu, "_");
+  async function offer(filename, data) {
     try {
       if (downloads) await downloads.save({ filename, data });
       else if (!window.claude) {
         const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+        a.href = URL.createObjectURL(data);
         a.download = filename;
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1e3);
       } else throw new Error("Speichern steht in dieser Ansicht nicht zur Verfügung.");
-      w.dirty = false;
       say(`${filename} gespeichert.`);
-      refresh();
+      return true;
     } catch (err) {
       say(`Nicht gespeichert. ${err.message ?? ""}`);
+      return false;
     }
+  }
+  async function save() {
+    if (!active) return;
+    const w = active;
+    const data = new Blob([toJson(w.history.present)], { type: "application/json" });
+    if (await offer(`${baseName(w)}.grids.json`, data)) {
+      w.dirty = false;
+      refresh();
+    }
+  }
+  var MAX_SIDE = 8192;
+  var MAX_AREA = 4e7;
+  function pngSize() {
+    const pic = active && picture(active.history.present);
+    if (!pic) return null;
+    const scale = Number($("pngScale").value);
+    const width = pic.width * scale, height = pic.height * scale;
+    return { pic, scale, width, height, ok: width <= MAX_SIDE && height <= MAX_SIDE && width * height <= MAX_AREA };
+  }
+  function updatePngPanel() {
+    const s = pngSize();
+    $("pngInfo").textContent = !s ? "Das Grid ist leer." : `${s.width} × ${s.height} px` + (s.ok ? "" : " ist zu groß.");
+    $("pngSave").disabled = !s?.ok;
+  }
+  async function exportPng() {
+    const s = pngSize(), w = active;
+    if (!s || !s.ok || !w) return;
+    const withGrid = $("pngGrid").checked;
+    const cv = document.createElement("canvas");
+    cv.width = s.width;
+    cv.height = s.height;
+    const g = cv.getContext("2d");
+    if (withGrid) {
+      g.fillStyle = "#ffffff";
+      g.fillRect(0, 0, s.width, s.height);
+    }
+    for (const cell of s.pic.cells) {
+      g.fillStyle = cell.color;
+      g.fillRect((cell.x - s.pic.x) * s.scale, (cell.y - s.pic.y) * s.scale, s.scale, s.scale);
+    }
+    if (withGrid && s.scale >= 4) {
+      g.fillStyle = w.history.present.gridColor;
+      for (let x = 0; x < s.width; x += s.scale) g.fillRect(x, 0, 1, s.height);
+      for (let y = 0; y < s.height; y += s.scale) g.fillRect(0, y, s.width, 1);
+    }
+    const blob = await new Promise((done) => cv.toBlob(done, "image/png"));
+    if (!blob) {
+      say("Das Bild konnte nicht erzeugt werden.");
+      return;
+    }
+    $("pngPanel").hidden = true;
+    await offer(`${baseName(w)}.png`, blob);
   }
   function setTool(t) {
     tool = t;
@@ -699,6 +811,15 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     input.value = "";
   };
   $("save").onclick = () => void save();
+  $("png").onclick = () => {
+    $("pngPanel").hidden = !$("pngPanel").hidden;
+    updatePngPanel();
+  };
+  $("pngScale").onchange = updatePngPanel;
+  $("pngSave").onclick = () => void exportPng();
+  $("pngCancel").onclick = () => {
+    $("pngPanel").hidden = true;
+  };
   $("undo").onclick = () => undo(false);
   $("redo").onclick = () => undo(true);
   $("addLayer").onclick = () => apply(addLayer);
@@ -743,6 +864,8 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     } else if (k === "backspace" || k === "delete") {
       e.preventDefault();
       deleteSelection();
+    } else if (k === "escape" && !$("pngPanel").hidden) {
+      $("pngPanel").hidden = true;
     } else if (k === "escape" && active) {
       active.selection = emptySelection();
       refresh();
