@@ -11,6 +11,8 @@ Grids is a simple graphic tool to draw pixel graphics. This is a rebuild in Type
 - Opens legacy `.gdf` files (points, lines, rectangles, squares, ellipses, circles)
 - Saves and opens `.grids.json`
 - PNG export, cropped to the drawing, 1 to 32 pixels per grid cell, with or without grid
+- Image import (png, jpg, gif, bmp, webp): one point per pixel, one layer per color, optional color reduction with an octree (default 42 colors) and optional downscaling
+- MegaPixel: block view showing the dominant layer of each block (default 20 x 20 points), pixelation into a new grid with a live preview slider (filled blocks or one point per block), and an analysis per layer that can be saved as text
 
 ## Build
 
@@ -43,7 +45,7 @@ GDF_SAMPLE=/path/to/file.gdf npm test
 | Clear selection | Esc |
 | Reset the view to 0,0 (top left) | button "Zu 0,0" or Cmd+0 |
 | Zoom | Cmd+mouse wheel or slider |
-| Open files | button or drag and drop |
+| Open files and images | buttons "Öffnen" and "Bild", or drag and drop |
 
 Ctrl works in place of Cmd. The user interface is in German.
 
@@ -53,13 +55,12 @@ Ctrl works in place of Cmd. The user interface is in German.
 | --- | --- |
 | `src/core.ts` | domain model and commands, no DOM |
 | `src/files.ts` | GDF import and JSON format |
+| `src/image.ts` | octree color reduction, image import, MegaPixel, pixelation, analysis |
 | `src/ui.ts`, `src/page.html` | user interface |
 | `test/` | tests for the core and file formats; `formen.gdf` was written by Java's `XMLEncoder` from the legacy classes |
 
 ## Roadmap
 
-- Image import with and without color quantization
-- MegaPixel pixelation and grid analysis
 - Scripts, compatible with the old commands (e.g. `Grid.SetGridDistance 2`)
 - Mac application menu
 

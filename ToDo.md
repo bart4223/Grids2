@@ -8,7 +8,7 @@ Status as of 2026-12-05
 |---|---|---|---|
 | M1 Draw | Draw on grids in several windows | 1 | ✅ Done |
 | M2 Files | Old and new documents can be opened, saved and exported | 2 | ✅ Done |
-| M3 Pixelate | An image can be imported and pixelated | 3 | ⬜ Open |
+| M3 Pixelate | An image can be imported and pixelated | 3 | ✅ Done |
 | M4 Mac app | Old scripts run in the installed app | 4 | ⬜ Open (dock icon done early) |
 | M5 Direct save | Files can be overwritten in place | 5 | ⬜ Optional |
 
@@ -32,13 +32,13 @@ Status as of 2026-12-05
 - [x] GDF import for lines, rectangles, squares, ellipses and circles
 - [x] PNG export with selectable size
 
-## Phase 3 – Images ⬜
+## Phase 3 – Images ✅
 
-- [ ] Image import (1 pixel = 1 point, 1 color = 1 layer)
-- [ ] Color reduction with octree quantization (old default: 42)
-- [ ] Draw only the visible area, for large images (up to 8192 × 8192)
-- [ ] MegaPixel pixelation (default block 20 × 20, color of the dominant layer)
-- [ ] Analysis of the dominant layer per MegaPixel
+- [x] Image import (1 pixel = 1 point, 1 color = 1 layer)
+- [x] Color reduction with octree quantization (old default: 42)
+- [x] Draw only the visible area, for large images (imports up to 2 million points, grid up to 8192 × 8192)
+- [x] MegaPixel pixelation (default block 20 × 20, color of the dominant layer)
+- [x] Analysis of the dominant layer per MegaPixel
 
 ## Phase 4 – Scripts and Mac app ⬜
 

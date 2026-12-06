@@ -34,21 +34,27 @@ main{position:relative;overflow:hidden;min-height:0;min-width:0}
 .win header button{border:0;padding:0 8px}
 .win canvas{flex:1;min-height:0;width:100%;cursor:crosshair;touch-action:none}
 .win::after{content:"";height:12px}
-#pngPanel{position:fixed;top:52px;left:200px;z-index:100000;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgb(0 0 0/.25)}
-#pngPanel[hidden]{display:none}
-#pngPanel label,#pngPanel div{display:flex;gap:6px;align-items:center}
-#pngPanel p{margin:0;color:var(--muted)}
-#pngPanel select{font:inherit}
+.panel{position:fixed;top:52px;left:200px;z-index:100000;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgb(0 0 0/.25)}
+.panel[hidden]{display:none}
+.panel label,.panel .row{display:flex;gap:6px;align-items:center}
+.panel p{margin:0;color:var(--muted)}
+.panel select,.panel input[type=number]{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:2px 4px}
+#anaList{max-height:280px;overflow:auto;min-width:300px}
+.arow{display:grid;grid-template-columns:16px 1fr auto 44px;gap:8px;align-items:center;padding:1px 0}
+.arow span:nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums}
+.swatch{width:16px;height:16px;border:1px solid var(--line);border-radius:3px}
+#megaSize{width:56px;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 4px}
 button:disabled{opacity:.5;cursor:default}
 footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
 <nav>
-  <div><button id="newWin">Neues Grid</button><button id="open">Öffnen …</button><button id="save">Speichern</button><button id="png">PNG …</button><input id="file" type="file" multiple hidden></div>
+  <div><button id="newWin">Neues Grid</button><button id="open">Öffnen …</button><button id="imgOpen">Bild …</button><button id="save">Speichern</button><button id="png">PNG …</button><input id="file" type="file" multiple hidden><input id="imgFile" type="file" accept="image/*" hidden></div>
   <div><button id="undo" title="Cmd+Z">Rückgängig</button><button id="redo" title="Umschalt+Cmd+Z">Wiederholen</button></div>
   <label>Raster <input id="zoom" type="range" min="1" max="64"><span id="zoomValue"></span></label>
   <label><input id="showGrid" type="checkbox"> Linien</label>
+  <div><label><input id="mega" type="checkbox"> MegaPixel</label><input id="megaSize" type="number" min="2" max="200" value="20" title="Blockgröße in Rasterpunkten"><button id="pixelate" title="Verpixeln mit Vorschau">Verpixeln …</button><button id="analyze">Analyse</button></div>
   <button id="home" title="0,0 wieder links oben (Cmd+0)">Zu 0,0</button>
 </nav>
 <aside>
@@ -68,13 +74,32 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
   <div id="layers"></div>
 </aside>
 <main id="desk"></main>
-<section id="pngPanel" aria-label="PNG-Export" hidden>
+<section id="pngPanel" class="panel" aria-label="PNG-Export" hidden>
   <label>Pixel je Rasterpunkt
     <select id="pngScale"><option>1</option><option>2</option><option>4</option><option selected>8</option><option>16</option><option>32</option></select>
   </label>
   <label><input id="pngGrid" type="checkbox"> mit Raster (weißer Grund)</label>
   <p id="pngInfo"></p>
-  <div><button id="pngSave">Exportieren</button><button id="pngCancel">Abbrechen</button></div>
+  <div class="row"><button id="pngSave">Exportieren</button><button id="pngCancel">Abbrechen</button></div>
+</section>
+<section id="imgPanel" class="panel" aria-label="Bild importieren" hidden>
+  <strong id="imgName"></strong>
+  <label>Größte Seite <select id="imgSide"></select></label>
+  <label>Farben <input id="imgColors" type="number" min="0" max="256" value="42"> (0 = alle)</label>
+  <p id="imgInfo"></p>
+  <div class="row"><button id="imgGo">Importieren</button><button id="imgCancel">Abbrechen</button></div>
+</section>
+<section id="pixPanel" class="panel" aria-label="Verpixeln" hidden>
+  <strong>Verpixeln</strong>
+  <label>Block <input id="pixSize" type="range" min="2" max="200" value="20"> <span id="pixValue"></span></label>
+  <label><input id="pixSmall" type="checkbox"> 1 Punkt je Block (Ergebnis verkleinern)</label>
+  <p id="pixInfo"></p>
+  <div class="row"><button id="pixGo">Erstellen</button><button id="pixCancel">Abbrechen</button></div>
+</section>
+<section id="anaPanel" class="panel" aria-label="Analyse" hidden>
+  <strong id="anaTitle"></strong>
+  <div id="anaList"></div>
+  <div class="row"><button id="anaSave">Als Text speichern</button><button id="anaClose">Schließen</button></div>
 </section>
 <footer id="status" role="status"></footer>
 <script>/*APP*/</script>

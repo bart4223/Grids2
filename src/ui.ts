@@ -1,5 +1,6 @@
 import * as c from "./core";
 import { fromJson, readGdf, toJson, XNode } from "./files";
+import * as im from "./image";
 
 declare const claude: any;
 
@@ -12,6 +13,9 @@ interface Win {
   ox: number; // Bildschirmversatz in px
   oy: number;
   dirty: boolean;
+  mega: { show: boolean; size: number };
+  megaCache?: { layers: readonly c.Layer[]; size: number; blocks: Map<number, im.Block> };
+  off?: HTMLCanvasElement;
   el: HTMLElement;
   canvas: HTMLCanvasElement;
 }
@@ -37,10 +41,78 @@ function resetView(): void {
   say("Ansicht zurück auf 0, 0.");
 }
 
+function parseHex(color: string): [number, number, number] {
+  const v = parseInt(color.slice(1), 16);
+  return [v >> 16, (v >> 8) & 255, v & 255];
+}
+
+/** Bei kleinem Raster (bis 4 px) werden Zellen direkt in einen Pixelpuffer geschrieben: viel schneller als fillRect. */
+function drawFast(w: Win, g: CanvasRenderingContext2D, W: number, H: number): void {
+  const d = w.history.present, p = d.gridDistance;
+  const off = (w.off ??= document.createElement("canvas"));
+  off.width = W;
+  off.height = H;
+  const octx = off.getContext("2d")!;
+  const img = octx.createImageData(W, H);
+  const buf = new Uint32Array(img.data.buffer);
+  buf.fill(0xffffffff);
+  const ox = Math.round(w.ox), oy = Math.round(w.oy);
+  for (const l of c.drawOrder(d)) {
+    const [r, gr, b] = parseHex(l.color);
+    const abgr = (0xff000000 | (b << 16) | (gr << 8) | r) >>> 0;
+    const put = (x: number, y: number) => {
+      const sx = x * p - ox, sy = y * p - oy;
+      if (sx + p <= 0 || sy + p <= 0 || sx >= W || sy >= H) return;
+      const x0 = Math.max(0, sx), x1 = Math.min(W, sx + p), y1 = Math.min(H, sy + p);
+      for (let yy = Math.max(0, sy); yy < y1; yy++) buf.fill(abgr, yy * W + x0, yy * W + x1);
+    };
+    for (const k of l.pixels) put(...c.unkey(k));
+    for (const sh of l.shapes) for (const [x, y] of c.shapeCells(sh)) put(x, y);
+  }
+  octx.putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(off, 0, 0, W, H);
+}
+
+/** MegaPixel-Ansicht: jeder Block in der Farbe seiner dominanten Ebene, dazu Blockraster und Ebenen-Nummer. */
+function drawMega(w: Win, g: CanvasRenderingContext2D, W: number, H: number): void {
+  const d = w.history.present, n = w.mega.size, bs = n * d.gridDistance;
+  if (!w.megaCache || w.megaCache.layers !== d.layers || w.megaCache.size !== n)
+    w.megaCache = { layers: d.layers, size: n, blocks: im.megaBlocks(d, n) };
+  const byId = new Map(d.layers.map((l) => [l.id, l]));
+  const bx0 = Math.floor(w.ox / bs), by0 = Math.floor(w.oy / bs);
+  const bx1 = Math.ceil((w.ox + W) / bs), by1 = Math.ceil((w.oy + H) / bs);
+  g.font = "11px sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  for (let by = by0; by < by1; by++) {
+    for (let bx = bx0; bx < bx1; bx++) {
+      const blk = w.megaCache.blocks.get(im.blockKey(bx, by));
+      const l = blk && byId.get(blk.layerId);
+      if (!l) continue;
+      const sx = bx * bs - w.ox, sy = by * bs - w.oy;
+      g.fillStyle = l.color;
+      g.fillRect(sx, sy, bs, bs);
+      if (bs >= 18) {
+        const [r, gr, b] = parseHex(l.color);
+        g.fillStyle = `rgb(${255 - r},${255 - gr},${255 - b})`;
+        g.fillText(String(l.id), sx + bs / 2, sy + bs / 2);
+      }
+    }
+  }
+  g.strokeStyle = "rgba(0,0,0,.5)";
+  g.lineWidth = 1;
+  g.beginPath();
+  for (let bx = bx0; bx <= bx1; bx++) { const x = Math.round(bx * bs - w.ox) + 0.5; g.moveTo(x, 0); g.lineTo(x, H); }
+  for (let by = by0; by <= by1; by++) { const y = Math.round(by * bs - w.oy) + 0.5; g.moveTo(0, y); g.lineTo(W, y); }
+  g.stroke();
+}
+
 function render(w: Win): void {
   const d = w.history.present, p = d.gridDistance, cv = w.canvas;
   const dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth, H = cv.clientHeight;
+  if (W <= 0 || H <= 0) return;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
     cv.width = Math.round(W * dpr);
     cv.height = Math.round(H * dpr);
@@ -61,16 +133,23 @@ function render(w: Win): void {
       g.strokeRect(sx, sy, p, p);
     }
   };
-  for (const l of c.drawOrder(d)) {
-    const isActive = l.id === d.activeId;
-    for (const k of l.pixels) {
-      const [x, y] = c.unkey(k);
-      cell(x, y, l.color, isActive && w.selection.pixels.has(k));
-    }
-    for (const s of l.shapes) {
-      const sel = isActive && w.selection.shapes.has(s.id);
-      for (const [x, y] of c.shapeCells(s)) cell(x, y, l.color, sel);
-      if (sel && s.kind !== "line") cell(s.x, s.y, l.color, true);
+  if (p <= 4) {
+    drawFast(w, g, W, H);
+    const l = c.activeLayer(d);
+    for (const k of w.selection.pixels) cell(...c.unkey(k), l.color, true);
+    for (const s of l.shapes) if (w.selection.shapes.has(s.id)) for (const [x, y] of c.shapeCells(s)) cell(x, y, l.color, true);
+  } else {
+    for (const l of c.drawOrder(d)) {
+      const isActive = l.id === d.activeId;
+      for (const k of l.pixels) {
+        const [x, y] = c.unkey(k);
+        cell(x, y, l.color, isActive && w.selection.pixels.has(k));
+      }
+      for (const s of l.shapes) {
+        const sel = isActive && w.selection.shapes.has(s.id);
+        for (const [x, y] of c.shapeCells(s)) cell(x, y, l.color, sel);
+        if (sel && s.kind !== "line") cell(s.x, s.y, l.color, true);
+      }
     }
   }
   if (d.showGrid && p >= 4) {
@@ -81,6 +160,7 @@ function render(w: Win): void {
     for (let y = -(w.oy % p); y <= H; y += p) { g.moveTo(0, Math.round(y) + 0.5); g.lineTo(W, Math.round(y) + 0.5); }
     g.stroke();
   }
+  if (w.mega.show) drawMega(w, g, W, H);
 }
 
 function refresh(): void {
@@ -111,6 +191,8 @@ function refresh(): void {
     row.append(color, name, count);
     list.append(row);
   }
+  $<HTMLInputElement>("mega").checked = active.mega.show;
+  $<HTMLInputElement>("megaSize").value = String(active.mega.size);
   $<HTMLInputElement>("zoom").value = String(d.gridDistance);
   $("zoomValue").textContent = `${d.gridDistance} px`;
   $<HTMLInputElement>("showGrid").checked = d.showGrid;
@@ -262,7 +344,7 @@ function openWindow(doc: c.Doc, title?: string): Win {
   const height = Math.max(240, Math.min(560, desk.clientHeight - 60));
   Object.assign(el.style, { left: `${12 + n * 28}px`, top: `${12 + n * 28}px`, width: `${width}px`, height: `${height}px`, zIndex: String(++zTop) });
   desk.append(el);
-  const w: Win = { title: title ?? `Grid ${counter}`, history: new c.History(doc), selection: c.emptySelection(), ox: 0, oy: 0, dirty: false, el, canvas: el.querySelector("canvas")! };
+  const w: Win = { title: title ?? `Grid ${counter}`, history: new c.History(doc), selection: c.emptySelection(), ox: 0, oy: 0, dirty: false, mega: { show: false, size: 20 }, el, canvas: el.querySelector("canvas")! };
   wins.push(w);
   wire(w);
   el.addEventListener("pointerdown", () => focus(w), true);
@@ -301,6 +383,7 @@ function openWindow(doc: c.Doc, title?: string): Win {
 // ---------- Dateien ----------
 
 async function openFile(file: File): Promise<void> {
+  if (file.type.startsWith("image/") || /\.(png|jpe?g|gif|bmp|webp)$/i.test(file.name)) return openImage(file);
   try {
     const src = await file.text();
     const title = file.name.replace(/\.(gdf|json)$/i, "").replace(/\.grids$/i, "");
@@ -396,6 +479,181 @@ async function exportPng(): Promise<void> {
   await offer(`${baseName(w)}.png`, blob);
 }
 
+// ---------- Panels ----------
+
+const PANELS = ["pngPanel", "imgPanel", "anaPanel", "pixPanel"];
+function showPanel(id: string | null): void {
+  if (id !== "pixPanel") endPixPreview(false);
+  for (const p of PANELS) $(p).hidden = p !== id;
+  if (id) $(id).style.top = `${document.querySelector("nav")!.getBoundingClientRect().bottom + 8}px`;
+  if (id === "pngPanel") updatePngPanel();
+}
+
+// ---------- Bildimport ----------
+
+interface Pending { name: string; bitmap: ImageBitmap; data: ImageData | null; side: number }
+let pending: Pending | null = null;
+const SIDES = [4096, 2048, 1024, 512, 256, 128, 64];
+
+function sizeFor(b: ImageBitmap, side: number): [number, number] {
+  const k = Math.min(1, side / Math.max(b.width, b.height));
+  return [Math.max(1, Math.round(b.width * k)), Math.max(1, Math.round(b.height * k))];
+}
+
+async function openImage(file: File): Promise<void> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    pending = { name: file.name.replace(/\.[^.]+$/, ""), bitmap, data: null, side: 0 };
+    const max = Math.max(bitmap.width, bitmap.height);
+    const fits = (side: number) => { const [w, h] = sizeFor(bitmap, side); return w * h <= im.MAX_IMPORT_PIXELS && Math.max(w, h) <= c.MAX_COORD + 1; };
+    const sides = [max, ...SIDES.filter((s) => s < max)].filter(fits);
+    if (!sides.length) throw new Error("Das Bild ist zu groß.");
+    const sel = $<HTMLSelectElement>("imgSide");
+    sel.textContent = "";
+    for (const s of sides) {
+      const o = document.createElement("option");
+      o.value = String(s);
+      o.textContent = s === max ? `Original (${bitmap.width} × ${bitmap.height})` : `${s} Punkte`;
+      sel.append(o);
+    }
+    sel.value = String(sides.find((s) => s <= 1024) ?? sides[sides.length - 1]);
+    $("imgName").textContent = file.name;
+    showPanel("imgPanel");
+    updateImgPanel();
+  } catch (err) {
+    say(`${file.name} konnte nicht geöffnet werden. ${(err as Error).message}`);
+  }
+}
+
+function updateImgPanel(): void {
+  if (!pending) return;
+  const side = Number($<HTMLSelectElement>("imgSide").value);
+  if (pending.side !== side) {
+    const [w, h] = sizeFor(pending.bitmap, side);
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    const g = cv.getContext("2d", { willReadFrequently: true })!;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(pending.bitmap, 0, 0, w, h);
+    pending.data = g.getImageData(0, 0, w, h);
+    pending.side = side;
+  }
+  const data = pending.data!;
+  const colors = Math.max(0, Math.min(im.MAX_IMPORT_LAYERS, Math.floor(Number($<HTMLInputElement>("imgColors").value) || 0)));
+  const n = im.countColors(data);
+  const layers = colors > 0 ? Math.min(n, colors) : n;
+  const ok = n > 0 && layers <= im.MAX_IMPORT_LAYERS;
+  $("imgInfo").textContent = `${data.width} × ${data.height} Punkte, ${n} Farben` +
+    (ok ? ` → ${layers} Ebenen` : n === 0 ? ": nichts Sichtbares." : `: zu viele. Bitte auf höchstens ${im.MAX_IMPORT_LAYERS} reduzieren.`);
+  $<HTMLButtonElement>("imgGo").disabled = !ok;
+}
+
+async function importPending(): Promise<void> {
+  if (!pending?.data) return;
+  const p = pending;
+  const colors = Math.max(0, Math.min(im.MAX_IMPORT_LAYERS, Math.floor(Number($<HTMLInputElement>("imgColors").value) || 0)));
+  say("Importiere …");
+  await new Promise((r) => setTimeout(r, 20));
+  try {
+    const r = im.importImage(p.data!, colors);
+    showPanel(null);
+    pending = null;
+    openWindow(r.doc, p.name);
+    say(`${r.width} × ${r.height} Punkte in ${r.layers} Ebenen importiert (Bild hatte ${r.colors} Farben).`);
+  } catch (err) {
+    say((err as Error).message);
+  }
+}
+
+// ---------- MegaPixel und Analyse ----------
+
+// Vorschau: Die MegaPixel-Ansicht des aktiven Fensters folgt dem Schieberegler.
+let pix: { w: Win; show: boolean; size: number } | null = null;
+let pixFrame = 0;
+
+function openPixPanel(): void {
+  if (!active) return;
+  if (!c.activeLayer(active.history.present).pixels.size && !active.history.present.layers.some((l) => l.pixels.size || l.shapes.length)) { say("Das Grid ist leer."); return; }
+  pix = { w: active, show: active.mega.show, size: active.mega.size };
+  active.mega.show = true;
+  $<HTMLInputElement>("pixSize").value = String(active.mega.size);
+  showPanel("pixPanel");
+  updatePixPanel();
+}
+
+function updatePixPanel(): void {
+  if (!pix) return;
+  const w = pix.w;
+  w.mega.size = Math.max(2, Math.min(200, Number($<HTMLInputElement>("pixSize").value)));
+  $("pixValue").textContent = `${w.mega.size} × ${w.mega.size}`;
+  $<HTMLInputElement>("megaSize").value = String(w.mega.size);
+  render(w);
+  const blocks = w.megaCache?.blocks;
+  if (!blocks) return;
+  let bx = 0, by = 0;
+  for (const k of blocks.keys()) { const [x, y] = im.blockOf(k); bx = Math.max(bx, x + 1); by = Math.max(by, y + 1); }
+  $("pixInfo").textContent = $<HTMLInputElement>("pixSmall").checked
+    ? `${blocks.size} Blöcke → neues Grid mit ${bx} × ${by} Punkten`
+    : `${blocks.size} Blöcke → neues Grid in gleicher Größe`;
+}
+
+/** Beendet die Vorschau; keep = Blockgröße behalten, sonst auf die vorherigen Werte zurück. */
+function endPixPreview(keepSize: boolean): void {
+  if (!pix) return;
+  pix.w.mega.show = pix.show;
+  if (!keepSize) pix.w.mega.size = pix.size;
+  const w = pix.w;
+  pix = null;
+  if (w === active) refresh(); else render(w);
+}
+
+function pixelate(): void {
+  if (!pix) return;
+  const w = pix.w, n = w.mega.size, d = w.history.present;
+  const blocks = im.megaBlocks(d, n);
+  if (!blocks.size) { say("Das Grid ist leer."); return; }
+  const small = $<HTMLInputElement>("pixSmall").checked;
+  try {
+    const doc = im.pixelate(d, n, small ? "point" : "fill", blocks);
+    showPanel(null);
+    endPixPreview(true);
+    openWindow(doc, `${w.title} verpixelt`);
+    say(small ? `Verpixelt: ein Punkt je ${n} × ${n}-Block, ${blocks.size} Blöcke.` : `Verpixelt in ${n} × ${n}-Blöcken, ${blocks.size} Blöcke gefüllt.`);
+  } catch (err) {
+    say((err as Error).message);
+  }
+}
+
+let lastAnalysis: { w: Win; doc: c.Doc; a: im.Analysis } | null = null;
+
+function analyze(): void {
+  if (!active) return;
+  const w = active, doc = w.history.present;
+  const a = im.analyze(doc, w.mega.size);
+  if (!a.total) { say("Das Grid ist leer."); return; }
+  lastAnalysis = { w, doc, a };
+  $("anaTitle").textContent = `${w.title}: ${a.total} Blöcke à ${a.size} × ${a.size} (${a.blocksX} × ${a.blocksY})`;
+  const list = $("anaList");
+  list.textContent = "";
+  for (const r of a.rows) {
+    const row = document.createElement("div");
+    row.className = "arow";
+    const sw = document.createElement("span");
+    sw.className = "swatch";
+    sw.style.background = r.layer.color;
+    const name = document.createElement("span");
+    name.textContent = r.layer.name;
+    const count = document.createElement("span");
+    count.textContent = String(r.count);
+    const share = document.createElement("span");
+    share.textContent = `${Math.round((r.count / a.total) * 100)} %`;
+    row.append(sw, name, count, share);
+    list.append(row);
+  }
+  showPanel("anaPanel");
+}
+
 // ---------- Bedienung ----------
 
 function setTool(t: Tool): void {
@@ -429,10 +687,36 @@ $<HTMLInputElement>("file").onchange = (e) => {
   input.value = "";
 };
 $("save").onclick = () => void save();
-$("png").onclick = () => { $("pngPanel").hidden = !$("pngPanel").hidden; updatePngPanel(); };
+$("png").onclick = () => showPanel($("pngPanel").hidden ? "pngPanel" : null);
+$("imgOpen").onclick = () => $<HTMLInputElement>("imgFile").click();
+$<HTMLInputElement>("imgFile").onchange = (e) => {
+  const input = e.target as HTMLInputElement;
+  Array.from(input.files ?? []).slice(0, 1).forEach(openImage);
+  input.value = "";
+};
+$("imgSide").onchange = updateImgPanel;
+$("imgColors").oninput = updateImgPanel;
+$("imgGo").onclick = () => void importPending();
+$("imgCancel").onclick = () => { pending = null; showPanel(null); };
+$("mega").onchange = () => { if (active) { active.mega.show = $<HTMLInputElement>("mega").checked; render(active); } };
+$("megaSize").onchange = () => {
+  if (!active) return;
+  active.mega.size = Math.max(2, Math.min(200, Math.floor(Number($<HTMLInputElement>("megaSize").value) || 20)));
+  refresh();
+};
+$("pixelate").onclick = () => (pix ? showPanel(null) : openPixPanel());
+$("pixGo").onclick = pixelate;
+$("pixCancel").onclick = () => showPanel(null);
+$("pixSize").oninput = () => { cancelAnimationFrame(pixFrame); pixFrame = requestAnimationFrame(updatePixPanel); };
+$("pixSmall").onchange = updatePixPanel;
+$("analyze").onclick = analyze;
+$("anaClose").onclick = () => showPanel(null);
+$("anaSave").onclick = () => {
+  if (lastAnalysis) void offer(`${baseName(lastAnalysis.w)}.analyse.txt`, new Blob([im.analysisText(lastAnalysis.doc, lastAnalysis.a)], { type: "text/plain" }));
+};
 $("pngScale").onchange = updatePngPanel;
 $("pngSave").onclick = () => void exportPng();
-$("pngCancel").onclick = () => { $("pngPanel").hidden = true; };
+$("pngCancel").onclick = () => showPanel(null);
 $("undo").onclick = () => undo(false);
 $("redo").onclick = () => undo(true);
 $("addLayer").onclick = () => apply(c.addLayer);
@@ -460,7 +744,7 @@ window.addEventListener("keydown", (e) => {
     setTool("select");
     refresh();
   } else if (k === "backspace" || k === "delete") { e.preventDefault(); deleteSelection(); }
-  else if (k === "escape" && !$("pngPanel").hidden) { $("pngPanel").hidden = true; }
+  else if (k === "escape" && PANELS.some((p) => !$(p).hidden)) showPanel(null);
   else if (k === "escape" && active) { active.selection = c.emptySelection(); refresh(); }
 });
 
