@@ -160,7 +160,7 @@ function render(w: Win): void {
     for (let y = -(w.oy % p); y <= H; y += p) { g.moveTo(0, Math.round(y) + 0.5); g.lineTo(W, Math.round(y) + 0.5); }
     g.stroke();
   }
-  if (w.mega.show) drawMega(w, g, W, H);
+  if (w.mega.show || pix?.w === w) drawMega(w, g, W, H);
 }
 
 function refresh(): void {

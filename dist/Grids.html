@@ -811,7 +811,7 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
       }
       g.stroke();
     }
-    if (w.mega.show) drawMega(w, g, W, H);
+    if (w.mega.show || pix?.w === w) drawMega(w, g, W, H);
   }
   function refresh() {
     for (const w of wins) {
