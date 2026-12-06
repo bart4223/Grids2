@@ -17,7 +17,7 @@ export interface Host {
 
 export type Log = (kind: "info" | "error", message: string) => void;
 type Kind = "int" | "double" | "string" | "any";
-type Value = string | number | undefined;
+export type Value = string | number | undefined;
 
 interface Param { name: string; kind: Kind; optional?: boolean }
 interface Command {
@@ -157,10 +157,9 @@ function convert(raw: string, kind: Kind, p: Param, vars: Map<string, Value>, li
 export interface RunResult { commands: number; ok: boolean }
 
 /** Führt das Skript aus. Beim ersten Fehler wird abgebrochen, vorher Ausgeführtes bleibt bestehen. */
-export async function runScript(src: string, host: Host, log: Log): Promise<RunResult> {
+export async function runScript(src: string, host: Host, log: Log, vars: Map<string, Value> = new Map()): Promise<RunResult> {
   let statements: Statement[];
   try { statements = parseScript(src); } catch (e) { log("error", (e as Error).message); return { commands: 0, ok: false }; }
-  const vars = new Map<string, Value>();
   let commands = 0;
   for (const s of statements) {
     const cmd = find(s.object, s.method)!;

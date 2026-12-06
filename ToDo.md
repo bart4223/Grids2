@@ -42,7 +42,7 @@ Status as of 2026-12-05
 
 ## Phase 4 – Scripts and Mac app 🟡
 
-- [x] Script runner with `//` comments (dialog "Skript …", stops at the first error, shows the line)
+- [x] Script runner with `//` comments (docked console, line by line or whole files; stops at the first error and shows the line)
 - [x] `Grid.ShowGrid`, `Grid.HideGrid`, `Grid.SetGridDistance`
 - [x] `Grid.SetCurrentGrid` (0-based)
 - [x] `Grid.LoadImageWithCQ` (waits for the image choice)
@@ -50,7 +50,7 @@ Status as of 2026-12-05
 - [x] `Grid.AnalyzeGrid`
 - [x] Variables (`=>`, `:name`) and Base functions
 - [x] Dock icon
-- [x] Mac application menu (File, Edit, Grid, Script)
+- [x] Mac application menu (File, Edit, Grid, Console)
 - [ ] Install as Mac app and verify (menu shortcuts, Cmd+Z, Open from the menu)
 
 ## Phase 5 – Optional ⬜

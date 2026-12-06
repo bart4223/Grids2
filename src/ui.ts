@@ -385,7 +385,7 @@ function openWindow(doc: c.Doc, title?: string): Win {
 // ---------- Dateien ----------
 
 async function openFile(file: File): Promise<void> {
-  if (/\.asf$/i.test(file.name)) { loadScriptText(await file.text()); say(`${file.name} als Skript geladen.`); return; }
+  if (/\.asf$/i.test(file.name)) { void runScriptFile(file); return; }
   if (file.type.startsWith("image/") || /\.(png|jpe?g|gif|bmp|webp)$/i.test(file.name)) return openImage(file);
   try {
     const src = await file.text();
@@ -484,10 +484,10 @@ async function exportPng(): Promise<void> {
 
 // ---------- Panels ----------
 
-const PANELS = ["pngPanel", "imgPanel", "anaPanel", "pixPanel", "scriptPanel"];
+const PANELS = ["pngPanel", "imgPanel", "anaPanel", "pixPanel"];
 function showPanel(id: string | null): void {
   if (id !== "pixPanel") endPixPreview(false);
-  if (id !== "imgPanel" && id !== "scriptPanel") abortScriptImage();
+  if (id !== "imgPanel") abortScriptImage();
   for (const p of PANELS) $(p).hidden = p !== id;
   if (id) $(id).style.top = `${document.querySelector("nav")!.getBoundingClientRect().bottom + 8}px`;
   if (id === "pngPanel") updatePngPanel();
@@ -565,8 +565,8 @@ async function importPending(): Promise<void> {
     if (scriptImage) {
       const s = scriptImage;
       scriptImage = null;
-      $("scriptWait").hidden = true;
-      showPanel("scriptPanel");
+      $("conWait").hidden = true;
+      showPanel(null);
       s.target.history = new c.History(r.doc);
       s.target.selection = c.emptySelection();
       s.target.ox = s.target.oy = 0;
@@ -680,36 +680,50 @@ function analyze(): void {
   showPanel("anaPanel");
 }
 
-// ---------- Skripte ----------
+// ---------- Konsole ----------
 
 let scriptImage: { target: Win; resolve: (m: string) => void; reject: (e: Error) => void } | null = null;
-let scriptRunning = false;
+let conBusy = false;
+let conTarget: Win | null = null;
+const conVars = new Map<string, sc.Value>();
+const conHistory: string[] = [];
+let conPos = 0;
 
 function abortScriptImage(): void {
   if (!scriptImage) return;
   const s = scriptImage;
   scriptImage = null;
-  $("scriptWait").hidden = true;
+  $("conWait").hidden = true;
   s.reject(new Error("Die Bildauswahl wurde abgebrochen."));
 }
 
-function scriptLog(kind: "info" | "error", msg: string): void {
-  const log = $("scriptLog");
+function conPrint(kind: "info" | "error" | "echo", msg: string): void {
+  const log = $("conLog");
   const line = document.createElement("div");
   line.textContent = (kind === "error" ? "Fehler: " : "") + msg;
-  if (kind === "error") line.className = "err";
+  if (kind !== "info") line.className = kind;
   log.append(line);
   log.scrollTop = log.scrollHeight;
 }
 
-async function runScriptUi(): Promise<void> {
-  if (scriptRunning) return;
-  let target = active;
-  $("scriptLog").textContent = "";
-  if (!target) { scriptLog("error", "Es ist kein Grid geöffnet."); return; }
+function setConsole(open: boolean): void {
+  $("console").hidden = !open;
+  document.body.classList.toggle("conOpen", open);
+  if (open) $<HTMLInputElement>("conIn").focus();
+}
+
+async function conRun(src: string, echo: boolean): Promise<void> {
+  if (conBusy) return;
+  const lines = src.split(/\r?\n/);
+  if (echo) for (const l of lines) if (l.trim()) conPrint("echo", "> " + l.trim());
+  const first = src.trim().toLowerCase();
+  if (first === "help" || first === "hilfe" || first === "?") { conPrint("info", sc.helpText()); return; }
+  if (first === "clear" || first === "cls") { $("conLog").textContent = ""; return; }
+  if (!src.trim()) return;
   const grid = (): Win => {
-    if (!wins.includes(target!)) throw new Error("Das Ziel-Grid wurde geschlossen.");
-    return target!;
+    const w = conTarget && wins.includes(conTarget) ? conTarget : active;
+    if (!w) throw new Error("Es ist kein Grid geöffnet.");
+    return w;
   };
   const host: sc.Host = {
     showGrid: (on) => { const w = grid(); w.history.present = { ...w.history.present, showGrid: on }; refresh(); },
@@ -725,7 +739,7 @@ async function runScriptUi(): Promise<void> {
     },
     setCurrentGrid: (i) => {
       if (i < 0 || i >= wins.length) throw new Error(`Ungültiger Grid-Index ${i}. Es gibt ${wins.length} Grid(s), also 0 bis ${wins.length - 1}.`);
-      target = wins[i];
+      conTarget = wins[i];
     },
     analyze: () => {
       const w = grid(), a = im.analyze(w.history.present, w.mega.size);
@@ -736,25 +750,25 @@ async function runScriptUi(): Promise<void> {
     loadImage: (colors) => new Promise<string>((resolve, reject) => {
       scriptImage = { target: grid(), resolve, reject };
       $<HTMLInputElement>("imgColors").value = String(Math.max(0, Math.min(im.MAX_IMPORT_LAYERS, colors)));
-      $("scriptWait").hidden = false;
+      $("conWait").hidden = false;
     }),
   };
-  scriptRunning = true;
-  $<HTMLButtonElement>("scriptRun").disabled = true;
-  scriptLog("info", `Ziel: ${target.title}`);
+  conBusy = true;
+  $<HTMLInputElement>("conIn").disabled = true;
   try {
-    const r = await sc.runScript($<HTMLTextAreaElement>("scriptText").value, host, scriptLog);
-    scriptLog("info", r.ok ? `Fertig, ${r.commands} Befehl(e).` : `Abgebrochen nach ${r.commands} Befehl(en).`);
+    await sc.runScript(src, host, (k, m) => conPrint(k, m), conVars);
   } finally {
-    scriptRunning = false;
-    $<HTMLButtonElement>("scriptRun").disabled = false;
+    conBusy = false;
+    $<HTMLInputElement>("conIn").disabled = false;
+    $<HTMLInputElement>("conIn").focus();
     refresh();
   }
 }
 
-function loadScriptText(text: string): void {
-  $<HTMLTextAreaElement>("scriptText").value = text;
-  showPanel("scriptPanel");
+async function runScriptFile(file: File): Promise<void> {
+  setConsole(true);
+  conPrint("info", `Skript ${file.name}:`);
+  await conRun(await file.text(), false);
 }
 
 // ---------- Bedienung ----------
@@ -800,32 +814,49 @@ $<HTMLInputElement>("imgFile").onchange = (e) => {
 $("imgSide").onchange = updateImgPanel;
 $("imgColors").oninput = updateImgPanel;
 $("imgGo").onclick = () => void importPending();
-$("imgCancel").onclick = () => { pending = null; showPanel(scriptImage ? "scriptPanel" : null); };
+$("imgCancel").onclick = () => { pending = null; showPanel(null); };
 $("mega").onchange = () => { if (active) { active.mega.show = $<HTMLInputElement>("mega").checked; render(active); } };
 $("megaSize").onchange = () => {
   if (!active) return;
   active.mega.size = Math.max(2, Math.min(200, Math.floor(Number($<HTMLInputElement>("megaSize").value) || 20)));
   refresh();
 };
-$("script").onclick = () => showPanel($("scriptPanel").hidden ? "scriptPanel" : null);
-$("scriptClose").onclick = () => showPanel(null);
-$("scriptRun").onclick = () => void runScriptUi();
-$("scriptHelp").onclick = () => { $("scriptLog").textContent = ""; scriptLog("info", sc.helpText()); };
-$("scriptLoad").onclick = () => $<HTMLInputElement>("scriptFile").click();
-$<HTMLInputElement>("scriptFile").onchange = async (e) => {
+$("script").onclick = () => setConsole(!!$("console").hidden);
+$("conClose").onclick = () => setConsole(false);
+$("conClear").onclick = () => { $("conLog").textContent = ""; };
+$("conRunFile").onclick = () => $<HTMLInputElement>("conFile").click();
+$<HTMLInputElement>("conFile").onchange = (e) => {
   const input = e.target as HTMLInputElement;
   const f = input.files?.[0];
   input.value = "";
-  if (f) { loadScriptText(await f.text()); say(`${f.name} geladen.`); }
+  if (f) void runScriptFile(f);
 };
-$("scriptSave").onclick = () => void offer("Grids-Skript.txt", new Blob([$<HTMLTextAreaElement>("scriptText").value], { type: "text/plain" }));
-$<HTMLSelectElement>("scriptSample").onchange = (e) => {
+$<HTMLSelectElement>("conSample").onchange = (e) => {
   const sel = e.target as HTMLSelectElement;
-  if (sel.value) $<HTMLTextAreaElement>("scriptText").value = sc.SAMPLES[sel.value];
+  const src = sc.SAMPLES[sel.value];
   sel.value = "";
+  if (src) { conPrint("info", "Beispielskript:"); void conRun(src, true); }
 };
-$("scriptPick").onclick = () => $<HTMLInputElement>("imgFile").click();
-$("scriptAbort").onclick = abortScriptImage;
+$("conPick").onclick = () => $<HTMLInputElement>("imgFile").click();
+$("conAbort").onclick = abortScriptImage;
+const conIn = $<HTMLInputElement>("conIn");
+conIn.onkeydown = (e) => {
+  if (e.key === "Enter") {
+    const v = conIn.value;
+    conIn.value = "";
+    if (v.trim()) { conHistory.push(v); conPos = conHistory.length; }
+    void conRun(v, true);
+  } else if (e.key === "ArrowUp" && conPos > 0) {
+    conIn.value = conHistory[--conPos]; e.preventDefault();
+  } else if (e.key === "ArrowDown") {
+    conPos = Math.min(conPos + 1, conHistory.length);
+    conIn.value = conHistory[conPos] ?? ""; e.preventDefault();
+  }
+};
+conIn.onpaste = (e) => {
+  const text = e.clipboardData?.getData("text") ?? "";
+  if (/\r|\n/.test(text)) { e.preventDefault(); void conRun(text, true); }
+};
 $("pixelate").onclick = () => (pix ? showPanel(null) : openPixPanel());
 $("pixGo").onclick = pixelate;
 $("pixCancel").onclick = () => showPanel(null);
@@ -918,9 +949,9 @@ say("Neu: mit dem Punktwerkzeug zeichnen, oder eine GDF-Datei öffnen.");
       { label: "Verpixeln …", click: () => (pix ? showPanel(null) : openPixPanel()) },
       { label: "Analyse", click: analyze },
     ] },
-    { label: "Skript", submenu: [
-      { label: "Skript …", accelerator: "CmdOrCtrl+Shift+R", click: () => showPanel("scriptPanel") },
-      { label: "Skript ausführen", accelerator: "CmdOrCtrl+R", click: () => { showPanel("scriptPanel"); void runScriptUi(); } },
+    { label: "Konsole", submenu: [
+      { label: "Konsole ein/aus", accelerator: "CmdOrCtrl+Shift+R", click: () => setConsole(!!$("console").hidden) },
+      { label: "Skript-Datei ausführen …", click: () => $<HTMLInputElement>("conFile").click() },
     ] },
   ]).catch(() => {});
 })();
