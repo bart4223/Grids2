@@ -1,6 +1,6 @@
 # Grids – ToDo
 
-Status as of 2026-12-05
+Status as of 2026-12-06: project completed, Phase 5 stays optional
 
 ## Milestones
 
@@ -9,8 +9,8 @@ Status as of 2026-12-05
 | M1 Draw | Draw on grids in several windows | 1 | ✅ Done |
 | M2 Files | Old and new documents can be opened, saved and exported | 2 | ✅ Done |
 | M3 Pixelate | An image can be imported and pixelated | 3 | ✅ Done |
-| M4 Mac app | Old scripts run in the installed app | 4 | 🟡 Built, Mac app test open |
-| M5 Direct save | Files can be overwritten in place | 5 | ⬜ Optional |
+| M4 Mac app | Old scripts run in the installed app | 4 | ✅ Done |
+| M5 Direct save | Files can be overwritten in place | 5 | ⬜ Optional, not planned |
 
 ## Phase 1 – Drawing ✅
 
@@ -40,7 +40,7 @@ Status as of 2026-12-05
 - [x] MegaPixel pixelation (default block 20 × 20, color of the dominant layer)
 - [x] Analysis of the dominant layer per MegaPixel
 
-## Phase 4 – Scripts and Mac app 🟡
+## Phase 4 – Scripts and Mac app ✅
 
 - [x] Script runner with `//` comments (docked console, line by line or whole files; stops at the first error and shows the line)
 - [x] `Grid.ShowGrid`, `Grid.HideGrid`, `Grid.SetGridDistance`
@@ -51,7 +51,8 @@ Status as of 2026-12-05
 - [x] Variables (`=>`, `:name`) and Base functions
 - [x] Dock icon
 - [x] Mac application menu (File, Edit, Grid, Console)
-- [ ] Install as Mac app and verify (menu shortcuts, Cmd+Z, Open from the menu)
+- [x] Console with autocomplete (command names, parameter hints, `fill`/`point`, variables; Tab accepts)
+- [x] Install as Mac app and verify
 
 ## Phase 5 – Optional ⬜
 
@@ -60,4 +61,4 @@ Status as of 2026-12-05
 ## Not planned for now
 
 - GOF export
-- Separate console window
+- Separate console window (the console is docked at the bottom instead)
