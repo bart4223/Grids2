@@ -13,7 +13,7 @@ interface Win {
   ox: number; // Bildschirmversatz in px
   oy: number;
   dirty: boolean;
-  mega: { show: boolean; size: number };
+  mega: { show: boolean; size: number; grid: boolean; labels: boolean };
   megaCache?: { layers: readonly c.Layer[]; size: number; blocks: Map<number, im.Block> };
   off?: HTMLCanvasElement;
   el: HTMLElement;
@@ -93,13 +93,14 @@ function drawMega(w: Win, g: CanvasRenderingContext2D, W: number, H: number): vo
       const sx = bx * bs - w.ox, sy = by * bs - w.oy;
       g.fillStyle = l.color;
       g.fillRect(sx, sy, bs, bs);
-      if (bs >= 18) {
+      if (w.mega.labels && bs >= 18) {
         const [r, gr, b] = parseHex(l.color);
         g.fillStyle = `rgb(${255 - r},${255 - gr},${255 - b})`;
         g.fillText(String(l.id), sx + bs / 2, sy + bs / 2);
       }
     }
   }
+  if (!w.mega.grid) return;
   g.strokeStyle = "rgba(0,0,0,.5)";
   g.lineWidth = 1;
   g.beginPath();
@@ -344,7 +345,7 @@ function openWindow(doc: c.Doc, title?: string): Win {
   const height = Math.max(240, Math.min(560, desk.clientHeight - 60));
   Object.assign(el.style, { left: `${12 + n * 28}px`, top: `${12 + n * 28}px`, width: `${width}px`, height: `${height}px`, zIndex: String(++zTop) });
   desk.append(el);
-  const w: Win = { title: title ?? `Grid ${counter}`, history: new c.History(doc), selection: c.emptySelection(), ox: 0, oy: 0, dirty: false, mega: { show: false, size: 20 }, el, canvas: el.querySelector("canvas")! };
+  const w: Win = { title: title ?? `Grid ${counter}`, history: new c.History(doc), selection: c.emptySelection(), ox: 0, oy: 0, dirty: false, mega: { show: false, size: 20, grid: true, labels: true }, el, canvas: el.querySelector("canvas")! };
   wins.push(w);
   wire(w);
   el.addEventListener("pointerdown", () => focus(w), true);
@@ -578,6 +579,8 @@ function openPixPanel(): void {
   pix = { w: active, show: active.mega.show, size: active.mega.size };
   active.mega.show = true;
   $<HTMLInputElement>("pixSize").value = String(active.mega.size);
+  $<HTMLInputElement>("pixGrid").checked = active.mega.grid;
+  $<HTMLInputElement>("pixLabels").checked = active.mega.labels;
   showPanel("pixPanel");
   updatePixPanel();
 }
@@ -586,6 +589,8 @@ function updatePixPanel(): void {
   if (!pix) return;
   const w = pix.w;
   w.mega.size = Math.max(2, Math.min(200, Number($<HTMLInputElement>("pixSize").value)));
+  w.mega.grid = $<HTMLInputElement>("pixGrid").checked;
+  w.mega.labels = $<HTMLInputElement>("pixLabels").checked;
   $("pixValue").textContent = `${w.mega.size} × ${w.mega.size}`;
   $<HTMLInputElement>("megaSize").value = String(w.mega.size);
   render(w);
@@ -709,6 +714,8 @@ $("pixGo").onclick = pixelate;
 $("pixCancel").onclick = () => showPanel(null);
 $("pixSize").oninput = () => { cancelAnimationFrame(pixFrame); pixFrame = requestAnimationFrame(updatePixPanel); };
 $("pixSmall").onchange = updatePixPanel;
+$("pixGrid").onchange = updatePixPanel;
+$("pixLabels").onchange = updatePixPanel;
 $("analyze").onclick = analyze;
 $("anaClose").onclick = () => showPanel(null);
 $("anaSave").onclick = () => {

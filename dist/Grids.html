@@ -92,6 +92,8 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
 <section id="pixPanel" class="panel" aria-label="Verpixeln" hidden>
   <strong>Verpixeln</strong>
   <label>Block <input id="pixSize" type="range" min="2" max="200" value="20"> <span id="pixValue"></span></label>
+  <label><input id="pixGrid" type="checkbox" checked> Raster anzeigen</label>
+  <label><input id="pixLabels" type="checkbox" checked> Ebenen-Nummern anzeigen</label>
   <label><input id="pixSmall" type="checkbox"> 1 Punkt je Block (Ergebnis verkleinern)</label>
   <p id="pixInfo"></p>
   <div class="row"><button id="pixGo">Erstellen</button><button id="pixCancel">Abbrechen</button></div>
@@ -732,13 +734,14 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
         const sx = bx * bs - w.ox, sy = by * bs - w.oy;
         g.fillStyle = l.color;
         g.fillRect(sx, sy, bs, bs);
-        if (bs >= 18) {
+        if (w.mega.labels && bs >= 18) {
           const [r, gr, b] = parseHex(l.color);
           g.fillStyle = `rgb(${255 - r},${255 - gr},${255 - b})`;
           g.fillText(String(l.id), sx + bs / 2, sy + bs / 2);
         }
       }
     }
+    if (!w.mega.grid) return;
     g.strokeStyle = "rgba(0,0,0,.5)";
     g.lineWidth = 1;
     g.beginPath();
@@ -992,7 +995,7 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     const height = Math.max(240, Math.min(560, desk.clientHeight - 60));
     Object.assign(el.style, { left: `${12 + n * 28}px`, top: `${12 + n * 28}px`, width: `${width}px`, height: `${height}px`, zIndex: String(++zTop) });
     desk.append(el);
-    const w = { title: title ?? `Grid ${counter}`, history: new History(doc), selection: emptySelection(), ox: 0, oy: 0, dirty: false, mega: { show: false, size: 20 }, el, canvas: el.querySelector("canvas") };
+    const w = { title: title ?? `Grid ${counter}`, history: new History(doc), selection: emptySelection(), ox: 0, oy: 0, dirty: false, mega: { show: false, size: 20, grid: true, labels: true }, el, canvas: el.querySelector("canvas") };
     wins.push(w);
     wire(w);
     el.addEventListener("pointerdown", () => focus(w), true);
@@ -1209,6 +1212,8 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     pix = { w: active, show: active.mega.show, size: active.mega.size };
     active.mega.show = true;
     $("pixSize").value = String(active.mega.size);
+    $("pixGrid").checked = active.mega.grid;
+    $("pixLabels").checked = active.mega.labels;
     showPanel("pixPanel");
     updatePixPanel();
   }
@@ -1216,6 +1221,8 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     if (!pix) return;
     const w = pix.w;
     w.mega.size = Math.max(2, Math.min(200, Number($("pixSize").value)));
+    w.mega.grid = $("pixGrid").checked;
+    w.mega.labels = $("pixLabels").checked;
     $("pixValue").textContent = `${w.mega.size} × ${w.mega.size}`;
     $("megaSize").value = String(w.mega.size);
     render(w);
@@ -1348,6 +1355,8 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     pixFrame = requestAnimationFrame(updatePixPanel);
   };
   $("pixSmall").onchange = updatePixPanel;
+  $("pixGrid").onchange = updatePixPanel;
+  $("pixLabels").onchange = updatePixPanel;
   $("analyze").onclick = analyze2;
   $("anaClose").onclick = () => showPanel(null);
   $("anaSave").onclick = () => {

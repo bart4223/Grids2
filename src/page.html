@@ -92,6 +92,8 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
 <section id="pixPanel" class="panel" aria-label="Verpixeln" hidden>
   <strong>Verpixeln</strong>
   <label>Block <input id="pixSize" type="range" min="2" max="200" value="20"> <span id="pixValue"></span></label>
+  <label><input id="pixGrid" type="checkbox" checked> Raster anzeigen</label>
+  <label><input id="pixLabels" type="checkbox" checked> Ebenen-Nummern anzeigen</label>
   <label><input id="pixSmall" type="checkbox"> 1 Punkt je Block (Ergebnis verkleinern)</label>
   <p id="pixInfo"></p>
   <div class="row"><button id="pixGo">Erstellen</button><button id="pixCancel">Abbrechen</button></div>
