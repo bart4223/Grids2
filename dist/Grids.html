@@ -45,7 +45,12 @@ main{position:relative;overflow:hidden;min-height:0;min-width:0}
 .conBar .grow{flex:1}.conHint{color:var(--muted)}
 #conLog{flex:1;overflow:auto;padding:4px 8px;white-space:pre-wrap;user-select:text;-webkit-user-select:text}
 #conLog .echo{color:var(--muted)}#conLog .error{color:#c0392b}
-.conLine{display:flex;gap:6px;align-items:center;padding:4px 8px;border-top:1px solid var(--line)}
+.conLine{position:relative;display:flex;gap:6px;align-items:center;padding:4px 8px;border-top:1px solid var(--line)}
+#conSuggest{position:absolute;left:16px;bottom:100%;max-width:90vw;background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:0 -4px 14px rgb(0 0 0/.2);overflow:hidden}
+#conSuggest[hidden]{display:none}
+#conSuggest .item{display:flex;gap:14px;padding:2px 8px;cursor:pointer;white-space:nowrap}
+#conSuggest .item.sel,#conSuggest .item:hover{background:var(--line)}
+#conSuggest .det,#conSuggest .hint{color:var(--muted)}#conSuggest .hint{padding:2px 8px}
 #conIn{flex:1;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 6px}
 #anaList{max-height:280px;overflow:auto;min-width:300px}
 .arow{display:grid;grid-template-columns:16px 1fr auto 44px;gap:8px;align-items:center;padding:1px 0}
@@ -113,10 +118,10 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
 </section>
 <footer id="status" role="status"></footer>
 <section id="console" aria-label="Konsole" hidden>
-  <div class="conBar"><strong>Konsole</strong><span class="conHint">help · ↑/↓ Verlauf · mehrzeilig einfügen</span><span class="grow"></span><select id="conSample"><option value="">Beispiel …</option><option>AnalyzeGrid.asf</option><option>ImageImportWithCQ.asf</option></select><button id="conRunFile">Skript-Datei …</button><button id="conClear">Leeren</button><button id="conClose">×</button><input id="conFile" type="file" accept=".asf,.txt" hidden></div>
+  <div class="conBar"><strong>Konsole</strong><span class="conHint">help · Tab vervollständigt · ↑/↓ Verlauf · mehrzeilig einfügen</span><span class="grow"></span><select id="conSample"><option value="">Beispiel …</option><option>AnalyzeGrid.asf</option><option>ImageImportWithCQ.asf</option></select><button id="conRunFile">Skript-Datei …</button><button id="conClear">Leeren</button><button id="conClose">×</button><input id="conFile" type="file" accept=".asf,.txt" hidden></div>
   <div id="conWait" class="conBar" hidden><span>Das Skript wartet auf ein Bild.</span><button id="conPick">Bild wählen …</button><button id="conAbort">Abbrechen</button></div>
   <div id="conLog" role="log"></div>
-  <div class="conLine"><span>&gt;</span><input id="conIn" type="text" spellcheck="false" autocomplete="off" placeholder="Grid.SetGridDistance 2"></div>
+  <div class="conLine"><div id="conSuggest" hidden></div><span>&gt;</span><input id="conIn" type="text" spellcheck="false" autocomplete="off" placeholder="Grid.SetGridDistance 2"></div>
 </section>
 <script>"use strict";
 (() => {
@@ -721,7 +726,7 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
         log("info", "Quit ist hier ohne Wirkung. Beende die App über Cmd+Q.");
       } },
       { name: "ShowStage", description: "Gibt es in dieser Version nicht (die Konsole der Java-Version entfällt).", params: [{ name: "Stage", kind: "string", optional: true }], run: (_, __, log) => {
-        log("info", "ShowStage ist hier ohne Wirkung: Das Protokoll steht im Skript-Dialog.");
+        log("info", "ShowStage ist hier ohne Wirkung: Das Protokoll steht in der Konsole.");
       } }
     ]
   };
@@ -738,6 +743,41 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
       }
     }
     return lines.join("\n");
+  }
+  var sigOf = (c) => c.params.map((p) => p.optional ? `[${p.name}]` : `<${p.name}>`).join(" ");
+  function suggest(line, extra = [], vars = []) {
+    const first = /^(\s*)(\S*)$/.exec(line);
+    if (first) {
+      const from2 = first[1].length, p = first[2].toLowerCase();
+      if (!p) return { from: from2, items: [] };
+      const items2 = [];
+      for (const [obj2, cmds] of Object.entries(COMMANDS)) {
+        for (const c of cmds) {
+          const q = `${obj2[0].toUpperCase()}${obj2.slice(1)}.${c.name}`;
+          if (q.toLowerCase().startsWith(p) || c.name.toLowerCase().startsWith(p)) {
+            items2.push({ insert: q + (c.params.length ? " " : ""), label: `${q}${sigOf(c) ? " " + sigOf(c) : ""}`, detail: c.description });
+          }
+        }
+      }
+      for (const w of extra) if (w.startsWith(p)) items2.push({ insert: w, label: w, detail: "Konsole" });
+      return { from: from2, items: items2.slice(0, 8) };
+    }
+    const m = /^\s*(\S+)((?:\s+\S+)*?)(\s+)(\S*)$/.exec(line);
+    if (!m) return { from: line.length, items: [] };
+    const [obj, method] = m[1].includes(".") ? m[1].split(".") : ["application", m[1]];
+    const cmd = find(obj.toLowerCase(), method ?? "");
+    if (!cmd) return { from: line.length, items: [] };
+    const partial = m[4], from = line.length - partial.length;
+    const index = m[2].trim() ? m[2].trim().split(/\s+/).length : 0;
+    const hint = `${m[1]} ${sigOf(cmd)}  ${cmd.description}`;
+    const param = cmd.params[index];
+    let items = [];
+    if (partial.startsWith(":")) {
+      items = vars.filter((v) => (":" + v).toLowerCase().startsWith(partial.toLowerCase())).map((v) => ({ insert: ":" + v, label: ":" + v, detail: "Variable" }));
+    } else if (param?.name === "Mode") {
+      items = ["fill", "point"].filter((v) => v.startsWith(partial.toLowerCase())).map((v) => ({ insert: v, label: v, detail: v === "fill" ? "Blöcke füllen" : "ein Punkt je Block" }));
+    }
+    return { from, items, hint };
   }
   function find(object, method) {
     const m = method.toLowerCase();
@@ -1660,8 +1700,77 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
   $("conPick").onclick = () => $("imgFile").click();
   $("conAbort").onclick = abortScriptImage;
   var conIn = $("conIn");
+  var sug = { from: 0, items: [] };
+  var sugSel = -1;
+  function showSuggest() {
+    sug = suggest(conIn.value, ["help", "clear"], [...conVars.keys()].map((k) => k.toLowerCase()));
+    sugSel = -1;
+    const box = $("conSuggest");
+    box.textContent = "";
+    if (sug.hint) {
+      const h = document.createElement("div");
+      h.className = "hint";
+      h.textContent = sug.hint;
+      box.append(h);
+    }
+    sug.items.forEach((it, i) => {
+      const row = document.createElement("div");
+      row.className = "item";
+      row.dataset.i = String(i);
+      const a = document.createElement("span");
+      a.textContent = it.label;
+      const b = document.createElement("span");
+      b.className = "det";
+      b.textContent = it.detail;
+      row.append(a, b);
+      row.onmousedown = (ev) => {
+        ev.preventDefault();
+        acceptSuggest(i);
+      };
+      box.append(row);
+    });
+    box.hidden = !box.childElementCount;
+  }
+  function markSuggest() {
+    $("conSuggest").querySelectorAll(".item").forEach((el, i) => el.classList.toggle("sel", i === sugSel));
+  }
+  function acceptSuggest(i) {
+    const it = sug.items[i];
+    if (!it) return;
+    conIn.value = conIn.value.slice(0, sug.from) + it.insert;
+    showSuggest();
+    conIn.focus();
+  }
+  conIn.oninput = showSuggest;
+  conIn.onblur = () => {
+    $("conSuggest").hidden = true;
+  };
   conIn.onkeydown = (e) => {
+    const open = !$("conSuggest").hidden && sug.items.length > 0;
+    if (open && e.key === "Tab") {
+      e.preventDefault();
+      acceptSuggest(sugSel >= 0 ? sugSel : 0);
+      return;
+    }
+    if (open && e.key === "Escape") {
+      e.preventDefault();
+      $("conSuggest").hidden = true;
+      return;
+    }
+    if (open && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      e.preventDefault();
+      const n = sug.items.length;
+      sugSel = e.key === "ArrowDown" ? (sugSel + 1) % n : (sugSel - 1 + n) % n;
+      markSuggest();
+      return;
+    }
+    if (open && e.key === "Enter" && sugSel >= 0) {
+      e.preventDefault();
+      acceptSuggest(sugSel);
+      return;
+    }
     if (e.key === "Enter") {
+      $("conSuggest").hidden = true;
       const v = conIn.value;
       conIn.value = "";
       if (v.trim()) {

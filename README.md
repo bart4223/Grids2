@@ -12,7 +12,7 @@ Grids is a simple graphic tool to draw pixel graphics. This is a rebuild in Type
 - Saves and opens `.grids.json`
 - PNG export, cropped to the drawing, 1 to 32 pixels per grid cell, with or without grid
 - Image import (png, jpg, gif, bmp, webp): one point per pixel, one layer per color, optional color reduction with an octree (default 42 colors) and optional downscaling
-- Console (button "Konsole", docked at the bottom): type commands line by line (history with up/down, `help`, `clear`), paste several lines, or run a script file; old command format with `//` comments, `=>`/`:name` variables; `Grid.ShowGrid`, `HideGrid`, `SetGridDistance`, `SetCurrentGrid`, `LoadImageWithCQ`, `ShowMegaPixel`, `HideMegaPixel`, `AnalyzeGrid` plus `SetMegaPixelSize` and `Pixelate`; `.asf` and `.txt` files can be run (also by dropping them); variables persist between lines
+- Console (button "Konsole", docked at the bottom): type commands line by line (autocomplete with suggestions and parameter hints, Tab accepts; history with up/down, `help`, `clear`), paste several lines, or run a script file; old command format with `//` comments, `=>`/`:name` variables; `Grid.ShowGrid`, `HideGrid`, `SetGridDistance`, `SetCurrentGrid`, `LoadImageWithCQ`, `ShowMegaPixel`, `HideMegaPixel`, `AnalyzeGrid` plus `SetMegaPixelSize` and `Pixelate`; `.asf` and `.txt` files can be run (also by dropping them); variables persist between lines
 - Mac application menu (File, Edit, Grid, Console) when installed as an app
 - MegaPixel: block view showing the dominant layer of each block (default 20 x 20 points), pixelation into a new grid with a live preview slider (filled blocks or one point per block), and an analysis per layer that can be saved as text
 

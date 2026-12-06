@@ -45,7 +45,12 @@ main{position:relative;overflow:hidden;min-height:0;min-width:0}
 .conBar .grow{flex:1}.conHint{color:var(--muted)}
 #conLog{flex:1;overflow:auto;padding:4px 8px;white-space:pre-wrap;user-select:text;-webkit-user-select:text}
 #conLog .echo{color:var(--muted)}#conLog .error{color:#c0392b}
-.conLine{display:flex;gap:6px;align-items:center;padding:4px 8px;border-top:1px solid var(--line)}
+.conLine{position:relative;display:flex;gap:6px;align-items:center;padding:4px 8px;border-top:1px solid var(--line)}
+#conSuggest{position:absolute;left:16px;bottom:100%;max-width:90vw;background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:0 -4px 14px rgb(0 0 0/.2);overflow:hidden}
+#conSuggest[hidden]{display:none}
+#conSuggest .item{display:flex;gap:14px;padding:2px 8px;cursor:pointer;white-space:nowrap}
+#conSuggest .item.sel,#conSuggest .item:hover{background:var(--line)}
+#conSuggest .det,#conSuggest .hint{color:var(--muted)}#conSuggest .hint{padding:2px 8px}
 #conIn{flex:1;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 6px}
 #anaList{max-height:280px;overflow:auto;min-width:300px}
 .arow{display:grid;grid-template-columns:16px 1fr auto 44px;gap:8px;align-items:center;padding:1px 0}
@@ -113,10 +118,10 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
 </section>
 <footer id="status" role="status"></footer>
 <section id="console" aria-label="Konsole" hidden>
-  <div class="conBar"><strong>Konsole</strong><span class="conHint">help · ↑/↓ Verlauf · mehrzeilig einfügen</span><span class="grow"></span><select id="conSample"><option value="">Beispiel …</option><option>AnalyzeGrid.asf</option><option>ImageImportWithCQ.asf</option></select><button id="conRunFile">Skript-Datei …</button><button id="conClear">Leeren</button><button id="conClose">×</button><input id="conFile" type="file" accept=".asf,.txt" hidden></div>
+  <div class="conBar"><strong>Konsole</strong><span class="conHint">help · Tab vervollständigt · ↑/↓ Verlauf · mehrzeilig einfügen</span><span class="grow"></span><select id="conSample"><option value="">Beispiel …</option><option>AnalyzeGrid.asf</option><option>ImageImportWithCQ.asf</option></select><button id="conRunFile">Skript-Datei …</button><button id="conClear">Leeren</button><button id="conClose">×</button><input id="conFile" type="file" accept=".asf,.txt" hidden></div>
   <div id="conWait" class="conBar" hidden><span>Das Skript wartet auf ein Bild.</span><button id="conPick">Bild wählen …</button><button id="conAbort">Abbrechen</button></div>
   <div id="conLog" role="log"></div>
-  <div class="conLine"><span>&gt;</span><input id="conIn" type="text" spellcheck="false" autocomplete="off" placeholder="Grid.SetGridDistance 2"></div>
+  <div class="conLine"><div id="conSuggest" hidden></div><span>&gt;</span><input id="conIn" type="text" spellcheck="false" autocomplete="off" placeholder="Grid.SetGridDistance 2"></div>
 </section>
 <script>/*APP*/</script>
 </body>

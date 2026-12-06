@@ -840,8 +840,60 @@ $<HTMLSelectElement>("conSample").onchange = (e) => {
 $("conPick").onclick = () => $<HTMLInputElement>("imgFile").click();
 $("conAbort").onclick = abortScriptImage;
 const conIn = $<HTMLInputElement>("conIn");
+let sug: sc.Suggestions = { from: 0, items: [] };
+let sugSel = -1;
+function showSuggest(): void {
+  sug = sc.suggest(conIn.value, ["help", "clear"], [...conVars.keys()].map((k) => k.toLowerCase()));
+  sugSel = -1;
+  const box = $("conSuggest");
+  box.textContent = "";
+  if (sug.hint) {
+    const h = document.createElement("div");
+    h.className = "hint";
+    h.textContent = sug.hint;
+    box.append(h);
+  }
+  sug.items.forEach((it, i) => {
+    const row = document.createElement("div");
+    row.className = "item";
+    row.dataset.i = String(i);
+    const a = document.createElement("span");
+    a.textContent = it.label;
+    const b = document.createElement("span");
+    b.className = "det";
+    b.textContent = it.detail;
+    row.append(a, b);
+    row.onmousedown = (ev) => { ev.preventDefault(); acceptSuggest(i); };
+    box.append(row);
+  });
+  box.hidden = !box.childElementCount;
+}
+function markSuggest(): void {
+  $("conSuggest").querySelectorAll(".item").forEach((el, i) => el.classList.toggle("sel", i === sugSel));
+}
+function acceptSuggest(i: number): void {
+  const it = sug.items[i];
+  if (!it) return;
+  conIn.value = conIn.value.slice(0, sug.from) + it.insert;
+  showSuggest();
+  conIn.focus();
+}
+conIn.oninput = showSuggest;
+conIn.onblur = () => { $("conSuggest").hidden = true; };
 conIn.onkeydown = (e) => {
+  const open = !$("conSuggest").hidden && sug.items.length > 0;
+  if (open && e.key === "Tab") { e.preventDefault(); acceptSuggest(sugSel >= 0 ? sugSel : 0); return; }
+  if (open && e.key === "Escape") { e.preventDefault(); $("conSuggest").hidden = true; return; }
+  if (open && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    e.preventDefault();
+    const n = sug.items.length;
+    sugSel = e.key === "ArrowDown" ? (sugSel + 1) % n : (sugSel - 1 + n) % n;
+    markSuggest();
+    return;
+  }
+  if (open && e.key === "Enter" && sugSel >= 0) { e.preventDefault(); acceptSuggest(sugSel); return; }
   if (e.key === "Enter") {
+    $("conSuggest").hidden = true;
     const v = conIn.value;
     conIn.value = "";
     if (v.trim()) { conHistory.push(v); conPos = conHistory.length; }

@@ -5,6 +5,7 @@ import { DOMParser } from "@xmldom/xmldom";
 import * as c from "../build/core.mjs";
 import * as f from "../build/files.mjs";
 import * as im from "../build/image.mjs";
+import * as sc from "../build/script.mjs";
 
 const cells = (d) => c.activeLayer(d).pixels.size;
 
@@ -160,4 +161,65 @@ test("Analyse: Anzahl und Lage ab 1, hellste Ebene zuerst", () => {
   assert.deepEqual(a.rows[0].coords, [[1, 1], [3, 1]]);
   assert.deepEqual([a.total, a.blocksX, a.blocksY], [3, 3, 2]);
   assert.match(im.analysisText(d, a), /Koordinaten=1\/1;3\/1/);
+});
+
+function mockHost(calls) {
+  return new Proxy({}, { get: (_, name) => (...a) => { calls.push([name, ...a]); return name === "analyze" ? "A" : name === "loadImage" ? Promise.resolve("geladen") : name === "pixelate" ? "P" : undefined; } });
+}
+const run = async (src) => { const calls = [], log = []; const r = await sc.runScript(src, mockHost(calls), (k, m) => log.push([k, m])); return { r, calls, log }; };
+
+test("Skript: die mitgelieferten Java-Skripte laufen", async () => {
+  let x = await run(sc.SAMPLES["ImageImportWithCQ.asf"]);
+  assert.ok(x.r.ok);
+  assert.deepEqual(x.calls.map((c) => c.join(" ")), ["loadImage 42", "setGridDistance 2", "showGrid false", "showMegaPixel true"]);
+  x = await run(sc.SAMPLES["AnalyzeGrid.asf"]);
+  assert.deepEqual(x.calls.map((c) => c[0]), ["showMegaPixel", "analyze"]);
+  assert.deepEqual(x.log, [["info", "A"]]);
+});
+
+test("Skript: Kommentare, Groß-/Kleinschreibung, Variablen und Rechnen", async () => {
+  const x = await run("// nur Kommentar\ngrid.setgriddistance 5 // am Zeilenende\nAdd 2 3 => sum\nMult :sum 4 => p\nAddString \"ab c\" :p\nGrid.SetCurrentGrid :sum");
+  assert.ok(x.r.ok, JSON.stringify(x.log));
+  assert.deepEqual(x.log.map((l) => l[1]), ["5", "20", "ab c20"]);
+  assert.deepEqual(x.calls.map((c) => c.join(" ")), ["setGridDistance 5", "setCurrentGrid 5"]);
+});
+
+test("Skript: Fehler nennen die Zeile und stoppen vor der Ausführung", async () => {
+  let x = await run("Grid.ShowGrid\nGrid.Gibtsnicht");
+  assert.equal(x.calls.length, 0);
+  assert.match(x.log[0][1], /^Zeile 2: Unbekannter Befehl/);
+  x = await run("Grid.SetGridDistance");
+  assert.match(x.log[0][1], /Zeile 1: SetGridDistance erwartet 1 Parameter/);
+  x = await run("Grid.ShowGrid\nGrid.SetGridDistance abc");
+  assert.equal(x.calls.length, 1);
+  assert.match(x.log[0][1], /Zeile 2: Value muss eine ganze Zahl/);
+  x = await run("Add 1 :leer");
+  assert.match(x.log[0][1], /Variable :leer hat keinen Wert/);
+});
+
+test("Skript: Host-Fehler werden mit Zeile gemeldet, Bild laden wartet", async () => {
+  const base = mockHost([]);
+  const host = new Proxy(base, { get: (t, n) => (n === "setCurrentGrid" ? () => { throw new Error("Ungültiger Index."); } : t[n]) });
+  const log = [];
+  const r = await sc.runScript("Grid.ShowGrid\nGrid.SetCurrentGrid 9", host, (k, m) => log.push(m));
+  assert.equal(r.ok, false);
+  assert.deepEqual(log, ["Zeile 2: Ungültiger Index."]);
+  assert.match(sc.helpText(), /Grid\.SetCurrentGrid <Index>/);
+});
+
+test("suggest: Befehlsnamen, Parameter und Variablen", () => {
+  let r = sc.suggest("grid.setg");
+  assert.equal(r.items[0].insert, "Grid.SetGridDistance ");
+  r = sc.suggest("setmega");
+  assert.equal(r.items[0].insert, "Grid.SetMegaPixelSize ");
+  r = sc.suggest("he", ["help", "clear"]);
+  assert.ok(r.items.some((i) => i.insert === "Application.Help") && r.items.some((i) => i.insert === "help"));
+  r = sc.suggest("Grid.Pixelate p");
+  assert.deepEqual(r.items.map((i) => i.insert), ["point"]);
+  assert.equal(r.from, "Grid.Pixelate ".length);
+  assert.ok(r.hint.includes("Pixelate [Mode]"));
+  r = sc.suggest("Base.Add :a", [], ["alpha", "beta"]);
+  assert.deepEqual(r.items.map((i) => i.insert), [":alpha"]);
+  assert.equal(sc.suggest("").items.length, 0);
+  assert.equal(sc.suggest("Grid.Nope x").items.length, 0);
 });

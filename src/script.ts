@@ -59,7 +59,7 @@ const COMMANDS: Record<string, Command[]> = {
   application: [
     { name: "Help", description: "Listet alle Befehle auf.", params: [], run: (_, __, log) => { log("info", helpText()); } },
     { name: "Quit", description: "Gibt es in dieser Version nicht: Die App wird über das Fenster beendet.", params: [], run: (_, __, log) => { log("info", "Quit ist hier ohne Wirkung. Beende die App über Cmd+Q."); } },
-    { name: "ShowStage", description: "Gibt es in dieser Version nicht (die Konsole der Java-Version entfällt).", params: [{ name: "Stage", kind: "string", optional: true }], run: (_, __, log) => { log("info", "ShowStage ist hier ohne Wirkung: Das Protokoll steht im Skript-Dialog."); } },
+    { name: "ShowStage", description: "Gibt es in dieser Version nicht (die Konsole der Java-Version entfällt).", params: [{ name: "Stage", kind: "string", optional: true }], run: (_, __, log) => { log("info", "ShowStage ist hier ohne Wirkung: Das Protokoll steht in der Konsole."); } },
   ],
 };
 
@@ -77,6 +77,47 @@ export function helpText(): string {
     }
   }
   return lines.join("\n");
+}
+
+export interface Suggestion { insert: string; label: string; detail: string }
+export interface Suggestions { from: number; items: Suggestion[]; hint?: string }
+
+const sigOf = (c: Command): string => c.params.map((p) => (p.optional ? `[${p.name}]` : `<${p.name}>`)).join(" ");
+
+/** Vorschläge für den Zeilenanfang (Befehlsname) oder den aktuellen Parameter; die Eingabe endet am Cursor. */
+export function suggest(line: string, extra: string[] = [], vars: string[] = []): Suggestions {
+  const first = /^(\s*)(\S*)$/.exec(line);
+  if (first) {
+    const from = first[1].length, p = first[2].toLowerCase();
+    if (!p) return { from, items: [] };
+    const items: Suggestion[] = [];
+    for (const [obj, cmds] of Object.entries(COMMANDS)) {
+      for (const c of cmds) {
+        const q = `${obj[0].toUpperCase()}${obj.slice(1)}.${c.name}`;
+        if (q.toLowerCase().startsWith(p) || c.name.toLowerCase().startsWith(p)) {
+          items.push({ insert: q + (c.params.length ? " " : ""), label: `${q}${sigOf(c) ? " " + sigOf(c) : ""}`, detail: c.description });
+        }
+      }
+    }
+    for (const w of extra) if (w.startsWith(p)) items.push({ insert: w, label: w, detail: "Konsole" });
+    return { from, items: items.slice(0, 8) };
+  }
+  const m = /^\s*(\S+)((?:\s+\S+)*?)(\s+)(\S*)$/.exec(line);
+  if (!m) return { from: line.length, items: [] };
+  const [obj, method] = m[1].includes(".") ? m[1].split(".") : ["application", m[1]];
+  const cmd = find(obj.toLowerCase(), method ?? "");
+  if (!cmd) return { from: line.length, items: [] };
+  const partial = m[4], from = line.length - partial.length;
+  const index = m[2].trim() ? m[2].trim().split(/\s+/).length : 0;
+  const hint = `${m[1]} ${sigOf(cmd)}  ${cmd.description}`;
+  const param = cmd.params[index];
+  let items: Suggestion[] = [];
+  if (partial.startsWith(":")) {
+    items = vars.filter((v) => (":" + v).toLowerCase().startsWith(partial.toLowerCase())).map((v) => ({ insert: ":" + v, label: ":" + v, detail: "Variable" }));
+  } else if (param?.name === "Mode") {
+    items = ["fill", "point"].filter((v) => v.startsWith(partial.toLowerCase())).map((v) => ({ insert: v, label: v, detail: v === "fill" ? "Blöcke füllen" : "ein Punkt je Block" }));
+  }
+  return { from, items, hint };
 }
 
 function find(object: string, method: string): Command | undefined {
