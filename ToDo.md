@@ -9,7 +9,7 @@ Status as of 2026-12-05
 | M1 Draw | Draw on grids in several windows | 1 | ✅ Done |
 | M2 Files | Old and new documents can be opened, saved and exported | 2 | ✅ Done |
 | M3 Pixelate | An image can be imported and pixelated | 3 | ✅ Done |
-| M4 Mac app | Old scripts run in the installed app | 4 | ⬜ Open (dock icon done early) |
+| M4 Mac app | Old scripts run in the installed app | 4 | 🟡 Built, Mac app test open |
 | M5 Direct save | Files can be overwritten in place | 5 | ⬜ Optional |
 
 ## Phase 1 – Drawing ✅
@@ -40,17 +40,18 @@ Status as of 2026-12-05
 - [x] MegaPixel pixelation (default block 20 × 20, color of the dominant layer)
 - [x] Analysis of the dominant layer per MegaPixel
 
-## Phase 4 – Scripts and Mac app ⬜
+## Phase 4 – Scripts and Mac app 🟡
 
-- [ ] Script runner with `//` comments
-- [ ] `Grid.ShowGrid`, `Grid.HideGrid`, `Grid.SetGridDistance`
-- [ ] `Grid.SetCurrentGrid`
-- [ ] `Grid.LoadImageWithCQ`
-- [ ] `Grid.ShowMegaPixel`, `Grid.HideMegaPixel`
-- [ ] `Grid.AnalyzeGrid`
+- [x] Script runner with `//` comments (dialog "Skript …", stops at the first error, shows the line)
+- [x] `Grid.ShowGrid`, `Grid.HideGrid`, `Grid.SetGridDistance`
+- [x] `Grid.SetCurrentGrid` (0-based)
+- [x] `Grid.LoadImageWithCQ` (waits for the image choice)
+- [x] `Grid.ShowMegaPixel`, `Grid.HideMegaPixel` (new: `SetMegaPixelSize`, `Pixelate`)
+- [x] `Grid.AnalyzeGrid`
+- [x] Variables (`=>`, `:name`) and Base functions
 - [x] Dock icon
-- [ ] Mac application menu
-- [ ] Install as Mac app and verify
+- [x] Mac application menu (File, Edit, Grid, Script)
+- [ ] Install as Mac app and verify (menu shortcuts, Cmd+Z, Open from the menu)
 
 ## Phase 5 – Optional ⬜
 

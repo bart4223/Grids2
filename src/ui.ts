@@ -1,6 +1,7 @@
 import * as c from "./core";
 import { fromJson, readGdf, toJson, XNode } from "./files";
 import * as im from "./image";
+import * as sc from "./script";
 
 declare const claude: any;
 
@@ -384,6 +385,7 @@ function openWindow(doc: c.Doc, title?: string): Win {
 // ---------- Dateien ----------
 
 async function openFile(file: File): Promise<void> {
+  if (/\.asf$/i.test(file.name)) { loadScriptText(await file.text()); say(`${file.name} als Skript geladen.`); return; }
   if (file.type.startsWith("image/") || /\.(png|jpe?g|gif|bmp|webp)$/i.test(file.name)) return openImage(file);
   try {
     const src = await file.text();
@@ -482,9 +484,10 @@ async function exportPng(): Promise<void> {
 
 // ---------- Panels ----------
 
-const PANELS = ["pngPanel", "imgPanel", "anaPanel", "pixPanel"];
+const PANELS = ["pngPanel", "imgPanel", "anaPanel", "pixPanel", "scriptPanel"];
 function showPanel(id: string | null): void {
   if (id !== "pixPanel") endPixPreview(false);
+  if (id !== "imgPanel" && id !== "scriptPanel") abortScriptImage();
   for (const p of PANELS) $(p).hidden = p !== id;
   if (id) $(id).style.top = `${document.querySelector("nav")!.getBoundingClientRect().bottom + 8}px`;
   if (id === "pngPanel") updatePngPanel();
@@ -558,8 +561,21 @@ async function importPending(): Promise<void> {
   await new Promise((r) => setTimeout(r, 20));
   try {
     const r = im.importImage(p.data!, colors);
-    showPanel(null);
     pending = null;
+    if (scriptImage) {
+      const s = scriptImage;
+      scriptImage = null;
+      $("scriptWait").hidden = true;
+      showPanel("scriptPanel");
+      s.target.history = new c.History(r.doc);
+      s.target.selection = c.emptySelection();
+      s.target.ox = s.target.oy = 0;
+      s.target.dirty = true;
+      refresh();
+      s.resolve(`Bild ${r.width} × ${r.height} Punkte in ${r.layers} Ebenen geladen.`);
+      return;
+    }
+    showPanel(null);
     openWindow(r.doc, p.name);
     say(`${r.width} × ${r.height} Punkte in ${r.layers} Ebenen importiert (Bild hatte ${r.colors} Farben).`);
   } catch (err) {
@@ -615,19 +631,24 @@ function endPixPreview(keepSize: boolean): void {
 
 function pixelate(): void {
   if (!pix) return;
-  const w = pix.w, n = w.mega.size, d = w.history.present;
-  const blocks = im.megaBlocks(d, n);
-  if (!blocks.size) { say("Das Grid ist leer."); return; }
-  const small = $<HTMLInputElement>("pixSmall").checked;
+  const w = pix.w, small = $<HTMLInputElement>("pixSmall").checked;
   try {
-    const doc = im.pixelate(d, n, small ? "point" : "fill", blocks);
-    showPanel(null);
-    endPixPreview(true);
-    openWindow(doc, `${w.title} verpixelt`);
-    say(small ? `Verpixelt: ein Punkt je ${n} × ${n}-Block, ${blocks.size} Blöcke.` : `Verpixelt in ${n} × ${n}-Blöcken, ${blocks.size} Blöcke gefüllt.`);
+    const msg = pixelateWindow(w, small, () => { showPanel(null); endPixPreview(true); });
+    say(msg);
   } catch (err) {
     say((err as Error).message);
   }
+}
+
+/** Verpixelt ein Grid in ein neues Fenster und meldet das Ergebnis; wirft bei leerem Grid oder zu großem Ergebnis. */
+function pixelateWindow(w: Win, small: boolean, beforeOpen: () => void = () => {}): string {
+  const n = w.mega.size, d = w.history.present;
+  const blocks = im.megaBlocks(d, n);
+  if (!blocks.size) throw new Error("Das Grid ist leer.");
+  const doc = im.pixelate(d, n, small ? "point" : "fill", blocks);
+  beforeOpen();
+  openWindow(doc, `${w.title} verpixelt`);
+  return small ? `Verpixelt: ein Punkt je ${n} × ${n}-Block, ${blocks.size} Blöcke.` : `Verpixelt in ${n} × ${n}-Blöcken, ${blocks.size} Blöcke gefüllt.`;
 }
 
 let lastAnalysis: { w: Win; doc: c.Doc; a: im.Analysis } | null = null;
@@ -657,6 +678,83 @@ function analyze(): void {
     list.append(row);
   }
   showPanel("anaPanel");
+}
+
+// ---------- Skripte ----------
+
+let scriptImage: { target: Win; resolve: (m: string) => void; reject: (e: Error) => void } | null = null;
+let scriptRunning = false;
+
+function abortScriptImage(): void {
+  if (!scriptImage) return;
+  const s = scriptImage;
+  scriptImage = null;
+  $("scriptWait").hidden = true;
+  s.reject(new Error("Die Bildauswahl wurde abgebrochen."));
+}
+
+function scriptLog(kind: "info" | "error", msg: string): void {
+  const log = $("scriptLog");
+  const line = document.createElement("div");
+  line.textContent = (kind === "error" ? "Fehler: " : "") + msg;
+  if (kind === "error") line.className = "err";
+  log.append(line);
+  log.scrollTop = log.scrollHeight;
+}
+
+async function runScriptUi(): Promise<void> {
+  if (scriptRunning) return;
+  let target = active;
+  $("scriptLog").textContent = "";
+  if (!target) { scriptLog("error", "Es ist kein Grid geöffnet."); return; }
+  const grid = (): Win => {
+    if (!wins.includes(target!)) throw new Error("Das Ziel-Grid wurde geschlossen.");
+    return target!;
+  };
+  const host: sc.Host = {
+    showGrid: (on) => { const w = grid(); w.history.present = { ...w.history.present, showGrid: on }; refresh(); },
+    setGridDistance: (n) => {
+      if (n < 1 || n > c.MAX_DISTANCE) throw new Error(`Der Rasterabstand muss zwischen 1 und ${c.MAX_DISTANCE} liegen.`);
+      zoomTo(grid(), n);
+    },
+    showMegaPixel: (on) => { grid().mega.show = on; refresh(); },
+    setMegaPixelSize: (n) => {
+      if (n < 2 || n > 200) throw new Error("Die Blockgröße muss zwischen 2 und 200 liegen.");
+      grid().mega.size = n;
+      refresh();
+    },
+    setCurrentGrid: (i) => {
+      if (i < 0 || i >= wins.length) throw new Error(`Ungültiger Grid-Index ${i}. Es gibt ${wins.length} Grid(s), also 0 bis ${wins.length - 1}.`);
+      target = wins[i];
+    },
+    analyze: () => {
+      const w = grid(), a = im.analyze(w.history.present, w.mega.size);
+      if (!a.total) throw new Error("Das Grid ist leer.");
+      return im.analysisText(w.history.present, a);
+    },
+    pixelate: (mode) => pixelateWindow(grid(), mode === "point"),
+    loadImage: (colors) => new Promise<string>((resolve, reject) => {
+      scriptImage = { target: grid(), resolve, reject };
+      $<HTMLInputElement>("imgColors").value = String(Math.max(0, Math.min(im.MAX_IMPORT_LAYERS, colors)));
+      $("scriptWait").hidden = false;
+    }),
+  };
+  scriptRunning = true;
+  $<HTMLButtonElement>("scriptRun").disabled = true;
+  scriptLog("info", `Ziel: ${target.title}`);
+  try {
+    const r = await sc.runScript($<HTMLTextAreaElement>("scriptText").value, host, scriptLog);
+    scriptLog("info", r.ok ? `Fertig, ${r.commands} Befehl(e).` : `Abgebrochen nach ${r.commands} Befehl(en).`);
+  } finally {
+    scriptRunning = false;
+    $<HTMLButtonElement>("scriptRun").disabled = false;
+    refresh();
+  }
+}
+
+function loadScriptText(text: string): void {
+  $<HTMLTextAreaElement>("scriptText").value = text;
+  showPanel("scriptPanel");
 }
 
 // ---------- Bedienung ----------
@@ -702,13 +800,32 @@ $<HTMLInputElement>("imgFile").onchange = (e) => {
 $("imgSide").onchange = updateImgPanel;
 $("imgColors").oninput = updateImgPanel;
 $("imgGo").onclick = () => void importPending();
-$("imgCancel").onclick = () => { pending = null; showPanel(null); };
+$("imgCancel").onclick = () => { pending = null; showPanel(scriptImage ? "scriptPanel" : null); };
 $("mega").onchange = () => { if (active) { active.mega.show = $<HTMLInputElement>("mega").checked; render(active); } };
 $("megaSize").onchange = () => {
   if (!active) return;
   active.mega.size = Math.max(2, Math.min(200, Math.floor(Number($<HTMLInputElement>("megaSize").value) || 20)));
   refresh();
 };
+$("script").onclick = () => showPanel($("scriptPanel").hidden ? "scriptPanel" : null);
+$("scriptClose").onclick = () => showPanel(null);
+$("scriptRun").onclick = () => void runScriptUi();
+$("scriptHelp").onclick = () => { $("scriptLog").textContent = ""; scriptLog("info", sc.helpText()); };
+$("scriptLoad").onclick = () => $<HTMLInputElement>("scriptFile").click();
+$<HTMLInputElement>("scriptFile").onchange = async (e) => {
+  const input = e.target as HTMLInputElement;
+  const f = input.files?.[0];
+  input.value = "";
+  if (f) { loadScriptText(await f.text()); say(`${f.name} geladen.`); }
+};
+$("scriptSave").onclick = () => void offer("Grids-Skript.txt", new Blob([$<HTMLTextAreaElement>("scriptText").value], { type: "text/plain" }));
+$<HTMLSelectElement>("scriptSample").onchange = (e) => {
+  const sel = e.target as HTMLSelectElement;
+  if (sel.value) $<HTMLTextAreaElement>("scriptText").value = sc.SAMPLES[sel.value];
+  sel.value = "";
+};
+$("scriptPick").onclick = () => $<HTMLInputElement>("imgFile").click();
+$("scriptAbort").onclick = abortScriptImage;
 $("pixelate").onclick = () => (pix ? showPanel(null) : openPixPanel());
 $("pixGo").onclick = pixelate;
 $("pixCancel").onclick = () => showPanel(null);
@@ -741,6 +858,8 @@ desk.addEventListener("drop", (e) => { e.preventDefault(); Array.from(e.dataTran
 window.addEventListener("keydown", (e) => {
   const mod = e.metaKey || e.ctrlKey;
   const k = e.key.toLowerCase();
+  const el = e.target as HTMLElement;
+  if (k !== "escape" && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && ["text", "number"].includes((el as HTMLInputElement).type)))) return;
   if (mod && k === "z") { e.preventDefault(); undo(e.shiftKey); }
   else if (mod && k === "s") { e.preventDefault(); void save(); }
   else if (mod && k === "o") { e.preventDefault(); $<HTMLInputElement>("file").click(); }
@@ -780,4 +899,28 @@ say("Neu: mit dem Punktwerkzeug zeichnen, oder eine GDF-Datei öffnen.");
   downloads = await claude.use("downloads");
   const desktop = await claude.use("desktop");
   desktop?.app?.dock.setIcon(icon()).catch(() => {});
+  desktop?.Menu?.setApplicationMenu([
+    { label: "Datei", submenu: [
+      { label: "Neues Grid", accelerator: "CmdOrCtrl+N", click: () => openWindow(c.newDoc()) },
+      { label: "Öffnen … (⌘O)", click: () => $<HTMLInputElement>("file").click() },
+      { label: "Bild … (Umschalt+⌘O)", accelerator: "CmdOrCtrl+Shift+O", click: () => $<HTMLInputElement>("imgFile").click() },
+      { type: "separator" },
+      { label: "Speichern (⌘S)", click: () => void save() },
+      { label: "Als PNG exportieren …", accelerator: "CmdOrCtrl+E", click: () => showPanel("pngPanel") },
+    ] },
+    { role: "editMenu" },
+    { label: "Grid", submenu: [
+      { label: "Rückgängig (⌘Z)", click: () => undo(false) },
+      { label: "Wiederholen (Umschalt+⌘Z)", click: () => undo(true) },
+      { type: "separator" },
+      { label: "Zu 0,0 (⌘0)", click: resetView },
+      { label: "MegaPixel ein/aus", click: () => { if (active) { active.mega.show = !active.mega.show; refresh(); } } },
+      { label: "Verpixeln …", click: () => (pix ? showPanel(null) : openPixPanel()) },
+      { label: "Analyse", click: analyze },
+    ] },
+    { label: "Skript", submenu: [
+      { label: "Skript …", accelerator: "CmdOrCtrl+Shift+R", click: () => showPanel("scriptPanel") },
+      { label: "Skript ausführen", accelerator: "CmdOrCtrl+R", click: () => { showPanel("scriptPanel"); void runScriptUi(); } },
+    ] },
+  ]).catch(() => {});
 })();

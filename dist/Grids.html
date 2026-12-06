@@ -39,6 +39,9 @@ main{position:relative;overflow:hidden;min-height:0;min-width:0}
 .panel label,.panel .row{display:flex;gap:6px;align-items:center}
 .panel p{margin:0;color:var(--muted)}
 .panel select,.panel input[type=number]{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:2px 4px}
+#scriptText{width:420px;max-width:60vw;font:12px ui-monospace,Menlo,monospace;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px;user-select:text;-webkit-user-select:text;resize:vertical}
+#scriptLog{max-height:160px;overflow:auto;font:12px ui-monospace,Menlo,monospace;white-space:pre-wrap;min-height:1.4em;user-select:text;-webkit-user-select:text}
+#scriptLog .err{color:#c0392b}
 #anaList{max-height:280px;overflow:auto;min-width:300px}
 .arow{display:grid;grid-template-columns:16px 1fr auto 44px;gap:8px;align-items:center;padding:1px 0}
 .arow span:nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums}
@@ -50,7 +53,7 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
 </head>
 <body>
 <nav>
-  <div><button id="newWin">Neues Grid</button><button id="open">Öffnen …</button><button id="imgOpen">Bild …</button><button id="save">Speichern</button><button id="png">PNG …</button><input id="file" type="file" multiple hidden><input id="imgFile" type="file" accept="image/*" hidden></div>
+  <div><button id="newWin">Neues Grid</button><button id="open">Öffnen …</button><button id="imgOpen">Bild …</button><button id="script">Skript …</button><button id="save">Speichern</button><button id="png">PNG …</button><input id="file" type="file" multiple hidden><input id="imgFile" type="file" accept="image/*" hidden></div>
   <div><button id="undo" title="Cmd+Z">Rückgängig</button><button id="redo" title="Umschalt+Cmd+Z">Wiederholen</button></div>
   <label>Raster <input id="zoom" type="range" min="1" max="64"><span id="zoomValue"></span></label>
   <label><input id="showGrid" type="checkbox"> Linien</label>
@@ -97,6 +100,14 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
   <label><input id="pixSmall" type="checkbox"> 1 Punkt je Block (Ergebnis verkleinern)</label>
   <p id="pixInfo"></p>
   <div class="row"><button id="pixGo">Erstellen</button><button id="pixCancel">Abbrechen</button></div>
+</section>
+<section id="scriptPanel" class="panel" aria-label="Skript" hidden>
+  <strong>Skript</strong>
+  <textarea id="scriptText" rows="10" spellcheck="false" placeholder="Grid.SetGridDistance 2&#10;Grid.HideGrid&#10;Grid.ShowMegaPixel"></textarea>
+  <div class="row"><select id="scriptSample"><option value="">Beispiel …</option><option>AnalyzeGrid.asf</option><option>ImageImportWithCQ.asf</option></select><button id="scriptLoad">Laden …</button><button id="scriptSave">Speichern</button><input id="scriptFile" type="file" accept=".asf,.txt" hidden></div>
+  <div id="scriptWait" class="row" hidden><span>Das Skript wartet auf ein Bild.</span><button id="scriptPick">Bild wählen …</button><button id="scriptAbort">Abbrechen</button></div>
+  <div id="scriptLog" role="log"></div>
+  <div class="row"><button id="scriptRun">Ausführen</button><button id="scriptHelp">Befehle</button><button id="scriptClose">Schließen</button></div>
 </section>
 <section id="anaPanel" class="panel" aria-label="Analyse" hidden>
   <strong id="anaTitle"></strong>
@@ -187,13 +198,13 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     return { ...next, nextId: d.nextId + 1 };
   }
   function lineCells(x0, y0, x1, y1) {
-    const out = [];
+    const out2 = [];
     const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
     const dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
     let err = dx + dy;
     for (; ; ) {
-      out.push([x0, y0]);
-      if (x0 === x1 && y0 === y1) return out;
+      out2.push([x0, y0]);
+      if (x0 === x1 && y0 === y1) return out2;
       const e2 = 2 * err;
       if (e2 > dy) {
         err += dy;
@@ -212,9 +223,9 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
       const r = l + s.a, b = t + s.b;
       return [...lineCells(l, t, r, t), ...lineCells(r, t, r, b), ...lineCells(l, t, l, b), ...lineCells(l, b, r, b)];
     }
-    const out = [];
+    const out2 = [];
     const { x, y, rx, ry } = s;
-    const quad = (a, b) => out.push([x + a, y + b], [x - a, y + b], [x - a, y - b], [x + a, y - b]);
+    const quad = (a, b) => out2.push([x + a, y + b], [x - a, y + b], [x - a, y - b], [x + a, y - b]);
     let dx = 0, dy = ry;
     const a2 = rx * rx, b2 = ry * ry;
     let err = b2 - (2 * ry - 1) * a2;
@@ -231,8 +242,8 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
       }
     } while (dy > 0);
     dx--;
-    while (dx++ < rx) out.push([x + dx, y], [x - dx, y]);
-    return out;
+    while (dx++ < rx) out2.push([x + dx, y], [x - dx, y]);
+    return out2;
   }
   function picture(d) {
     const cells = [];
@@ -660,13 +671,169 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     return { size: n, rows, total: blocks.size, blocksX, blocksY };
   }
   function analysisText(d, a) {
-    const out = ["Grids Analyse", `Ebenen=${d.layers.length}`, `Rasterabstand=${d.gridDistance}`, "MegaPixel", `Blockgröße=${a.size}`];
+    const out2 = ["Grids Analyse", `Ebenen=${d.layers.length}`, `Rasterabstand=${d.gridDistance}`, "MegaPixel", `Blockgröße=${a.size}`];
     for (const r of a.rows) {
-      out.push(`Ebene ${r.layer.name}`, `Farbe=${r.layer.color}`, `Anzahl=${r.count}`, `Koordinaten=${r.coords.map(([x, y]) => `${x}/${y}`).join(";")}`);
+      out2.push(`Ebene ${r.layer.name}`, `Farbe=${r.layer.color}`, `Anzahl=${r.count}`, `Koordinaten=${r.coords.map(([x, y]) => `${x}/${y}`).join(";")}`);
     }
-    out.push(`Gesamt=${a.total}`);
-    return out.join("\n") + "\n";
+    out2.push(`Gesamt=${a.total}`);
+    return out2.join("\n") + "\n";
   }
+
+  // src/script.ts
+  var num2 = (v) => v;
+  var COMMANDS = {
+    grid: [
+      { name: "ShowGrid", description: "Zeigt das Raster.", params: [], run: (_, h) => h.showGrid(true) },
+      { name: "HideGrid", description: "Blendet das Raster aus.", params: [], run: (_, h) => h.showGrid(false) },
+      { name: "SetGridDistance", description: "Setzt den Rasterabstand (1 bis 64).", params: [{ name: "Value", kind: "int" }], run: ([n], h) => h.setGridDistance(num2(n)) },
+      { name: "ShowMegaPixel", description: "Zeigt die MegaPixel-Ansicht.", params: [], run: (_, h) => h.showMegaPixel(true) },
+      { name: "HideMegaPixel", description: "Blendet die MegaPixel-Ansicht aus.", params: [], run: (_, h) => h.showMegaPixel(false) },
+      { name: "SetMegaPixelSize", description: "Setzt die Blockgröße (2 bis 200). Neu in dieser Version.", params: [{ name: "Value", kind: "int" }], run: ([n], h) => h.setMegaPixelSize(num2(n)) },
+      { name: "SetCurrentGrid", description: "Wählt das Grid für die folgenden Befehle (0 = erstes).", params: [{ name: "Index", kind: "int" }], run: ([n], h) => h.setCurrentGrid(num2(n)) },
+      { name: "AnalyzeGrid", description: "Analysiert das aktuelle Grid und schreibt das Ergebnis ins Protokoll.", params: [], run: (_, h, log) => {
+        log("info", h.analyze());
+      } },
+      { name: "Pixelate", description: "Verpixelt das aktuelle Grid in ein neues (fill oder point). Neu in dieser Version.", params: [{ name: "Mode", kind: "string", optional: true }], run: ([m], h, log) => {
+        if (m !== void 0 && m !== "fill" && m !== "point") throw new Error("Pixelate erwartet fill oder point.");
+        log("info", h.pixelate(m ?? "fill"));
+      } },
+      { name: "LoadImageWithCQ", description: "Lädt ein Bild mit Farbreduktion in das aktuelle Grid. Die Farbzahl ist optional (Vorgabe 42).", params: [{ name: "Colors", kind: "int", optional: true }], run: async ([n], h, log) => {
+        log("info", await h.loadImage(n === void 0 ? 42 : num2(n)));
+      } }
+    ],
+    base: [
+      { name: "Let", description: "Definiert eine Variable.", params: [{ name: "Variable", kind: "any" }], run: ([v]) => v },
+      { name: "Add", description: "Addiert zwei Zahlen.", params: [{ name: "Operand1", kind: "double" }, { name: "Operand2", kind: "double" }], run: ([a, b], _, log) => out(log, num2(a) + num2(b)) },
+      { name: "Sub", description: "Subtrahiert zwei Zahlen.", params: [{ name: "Operand1", kind: "double" }, { name: "Operand2", kind: "double" }], run: ([a, b], _, log) => out(log, num2(a) - num2(b)) },
+      { name: "Neg", description: "Kehrt das Vorzeichen um.", params: [{ name: "Operand", kind: "double" }], run: ([a], _, log) => out(log, -num2(a)) },
+      { name: "Mult", description: "Multipliziert zwei Zahlen.", params: [{ name: "Operand1", kind: "double" }, { name: "Operand2", kind: "double" }], run: ([a, b], _, log) => out(log, num2(a) * num2(b)) },
+      { name: "Div", description: "Dividiert zwei Zahlen.", params: [{ name: "Operand1", kind: "double" }, { name: "Operand2", kind: "double" }], run: ([a, b], _, log) => out(log, num2(a) / num2(b)) },
+      { name: "AddString", description: "Hängt zwei Texte aneinander.", params: [{ name: "String1", kind: "string" }, { name: "String2", kind: "string" }], run: ([a, b], _, log) => out(log, String(a) + String(b)) }
+    ],
+    application: [
+      { name: "Help", description: "Listet alle Befehle auf.", params: [], run: (_, __, log) => {
+        log("info", helpText());
+      } },
+      { name: "Quit", description: "Gibt es in dieser Version nicht: Die App wird über das Fenster beendet.", params: [], run: (_, __, log) => {
+        log("info", "Quit ist hier ohne Wirkung. Beende die App über Cmd+Q.");
+      } },
+      { name: "ShowStage", description: "Gibt es in dieser Version nicht (die Konsole der Java-Version entfällt).", params: [{ name: "Stage", kind: "string", optional: true }], run: (_, __, log) => {
+        log("info", "ShowStage ist hier ohne Wirkung: Das Protokoll steht im Skript-Dialog.");
+      } }
+    ]
+  };
+  function out(log, v) {
+    log("info", String(v));
+    return v;
+  }
+  function helpText() {
+    const lines = [];
+    for (const [obj, cmds] of Object.entries(COMMANDS)) {
+      for (const c of cmds) {
+        const sig = c.params.map((p) => p.optional ? `[${p.name}]` : `<${p.name}>`).join(" ");
+        lines.push(`${obj[0].toUpperCase()}${obj.slice(1)}.${c.name}${sig ? " " + sig : ""}  ${c.description}`);
+      }
+    }
+    return lines.join("\n");
+  }
+  function find(object, method) {
+    const m = method.toLowerCase();
+    const pools = object === "base" || object === "application" ? [COMMANDS.base, COMMANDS.application] : [COMMANDS[object] ?? []];
+    for (const pool of pools) for (const c of pool) if (c.name.toLowerCase() === m) return c;
+    return void 0;
+  }
+  function tokens(line) {
+    const out2 = [];
+    const re = /"([^"]*)"|(\S+)/g;
+    for (let m; m = re.exec(line); ) {
+      if (m[2] !== void 0 && m[2].startsWith("//")) break;
+      out2.push(m[1] ?? m[2]);
+    }
+    return out2;
+  }
+  var ScriptError = class extends Error {
+    constructor(line, message) {
+      super(`Zeile ${line}: ${message}`);
+      this.line = line;
+    }
+    line;
+  };
+  function parseScript(src) {
+    const out2 = [];
+    src.split(/\r?\n/).forEach((text2, i) => {
+      const line = i + 1;
+      const t = tokens(text2);
+      if (!t.length) return;
+      const dot = t[0].split(".");
+      if (dot.length > 2 || !dot[dot.length - 1]) throw new ScriptError(line, `Ungültiger Befehl "${t[0]}".`);
+      const object = (dot.length === 2 ? dot[0] : "application").toLowerCase();
+      const method = dot[dot.length - 1];
+      const cmd = find(object, method);
+      if (!cmd) throw new ScriptError(line, `Unbekannter Befehl "${t[0]}". Application.Help listet alle Befehle.`);
+      const rest = t.slice(1);
+      const arrow = rest.indexOf("=>");
+      let target;
+      let params = rest;
+      if (arrow >= 0) {
+        params = rest.slice(0, arrow);
+        if (rest.length !== arrow + 2) throw new ScriptError(line, "Nach => muss genau ein Variablenname stehen.");
+        target = rest[arrow + 1];
+      }
+      const min = cmd.params.filter((p) => !p.optional).length;
+      if (params.length < min || params.length > cmd.params.length)
+        throw new ScriptError(line, `${cmd.name} erwartet ${min === cmd.params.length ? min : `${min} bis ${cmd.params.length}`} Parameter, angegeben sind ${params.length}.`);
+      out2.push({ line, object, method, params, target });
+    });
+    return out2;
+  }
+  function convert(raw, kind, p, vars, line) {
+    let v = raw;
+    if (raw.startsWith(":")) {
+      const name = raw.slice(1).toUpperCase();
+      if (!vars.has(name) || vars.get(name) === void 0) throw new ScriptError(line, `Die Variable ${raw} hat keinen Wert.`);
+      v = vars.get(name);
+    }
+    if (kind === "int") {
+      const n = typeof v === "number" ? v : Number(v);
+      if (!Number.isInteger(n)) throw new ScriptError(line, `${p.name} muss eine ganze Zahl sein.`);
+      return n;
+    }
+    if (kind === "double") {
+      const n = typeof v === "number" ? v : Number(v);
+      if (v === "" || Number.isNaN(n)) throw new ScriptError(line, `${p.name} muss eine Zahl sein.`);
+      return n;
+    }
+    return v;
+  }
+  async function runScript(src, host, log) {
+    let statements;
+    try {
+      statements = parseScript(src);
+    } catch (e) {
+      log("error", e.message);
+      return { commands: 0, ok: false };
+    }
+    const vars = /* @__PURE__ */ new Map();
+    let commands = 0;
+    for (const s of statements) {
+      const cmd = find(s.object, s.method);
+      try {
+        const args = s.params.map((raw, i) => convert(raw, cmd.params[i].kind, cmd.params[i], vars, s.line));
+        commands++;
+        const result = await cmd.run(args, host, log);
+        if (s.target) vars.set(s.target.toUpperCase(), result ?? void 0);
+      } catch (e) {
+        const msg = e.message;
+        log("error", e instanceof ScriptError ? msg : `Zeile ${s.line}: ${msg}`);
+        return { commands, ok: false };
+      }
+    }
+    return { commands, ok: true };
+  }
+  var SAMPLES = {
+    "AnalyzeGrid.asf": "Grid.ShowMegaPixel\nGrid.AnalyzeGrid",
+    "ImageImportWithCQ.asf": "// Load grid with CQ\nGrid.LoadImageWithCQ\n// Set the Grid Distance\nGrid.SetGridDistance 2\n// Hide the Grid\nGrid.HideGrid\n// Show mega pixels\nGrid.ShowMegaPixel"
+  };
 
   // src/ui.ts
   var $ = (id) => document.getElementById(id);
@@ -1033,6 +1200,11 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     return w;
   }
   async function openFile(file) {
+    if (/\.asf$/i.test(file.name)) {
+      loadScriptText(await file.text());
+      say(`${file.name} als Skript geladen.`);
+      return;
+    }
     if (file.type.startsWith("image/") || /\.(png|jpe?g|gif|bmp|webp)$/i.test(file.name)) return openImage(file);
     try {
       const src = await file.text();
@@ -1123,9 +1295,10 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     $("pngPanel").hidden = true;
     await offer(`${baseName(w)}.png`, blob);
   }
-  var PANELS = ["pngPanel", "imgPanel", "anaPanel", "pixPanel"];
+  var PANELS = ["pngPanel", "imgPanel", "anaPanel", "pixPanel", "scriptPanel"];
   function showPanel(id) {
     if (id !== "pixPanel") endPixPreview(false);
+    if (id !== "imgPanel" && id !== "scriptPanel") abortScriptImage();
     for (const p of PANELS) $(p).hidden = p !== id;
     if (id) $(id).style.top = `${document.querySelector("nav").getBoundingClientRect().bottom + 8}px`;
     if (id === "pngPanel") updatePngPanel();
@@ -1193,8 +1366,21 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     await new Promise((r) => setTimeout(r, 20));
     try {
       const r = importImage(p.data, colors);
-      showPanel(null);
       pending = null;
+      if (scriptImage) {
+        const s = scriptImage;
+        scriptImage = null;
+        $("scriptWait").hidden = true;
+        showPanel("scriptPanel");
+        s.target.history = new History(r.doc);
+        s.target.selection = emptySelection();
+        s.target.ox = s.target.oy = 0;
+        s.target.dirty = true;
+        refresh();
+        s.resolve(`Bild ${r.width} × ${r.height} Punkte in ${r.layers} Ebenen geladen.`);
+        return;
+      }
+      showPanel(null);
       openWindow(r.doc, p.name);
       say(`${r.width} × ${r.height} Punkte in ${r.layers} Ebenen importiert (Bild hatte ${r.colors} Farben).`);
     } catch (err) {
@@ -1247,22 +1433,26 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
   }
   function pixelate2() {
     if (!pix) return;
-    const w = pix.w, n = w.mega.size, d = w.history.present;
-    const blocks = megaBlocks(d, n);
-    if (!blocks.size) {
-      say("Das Grid ist leer.");
-      return;
-    }
-    const small = $("pixSmall").checked;
+    const w = pix.w, small = $("pixSmall").checked;
     try {
-      const doc = pixelate(d, n, small ? "point" : "fill", blocks);
-      showPanel(null);
-      endPixPreview(true);
-      openWindow(doc, `${w.title} verpixelt`);
-      say(small ? `Verpixelt: ein Punkt je ${n} × ${n}-Block, ${blocks.size} Blöcke.` : `Verpixelt in ${n} × ${n}-Blöcken, ${blocks.size} Blöcke gefüllt.`);
+      const msg = pixelateWindow(w, small, () => {
+        showPanel(null);
+        endPixPreview(true);
+      });
+      say(msg);
     } catch (err) {
       say(err.message);
     }
+  }
+  function pixelateWindow(w, small, beforeOpen = () => {
+  }) {
+    const n = w.mega.size, d = w.history.present;
+    const blocks = megaBlocks(d, n);
+    if (!blocks.size) throw new Error("Das Grid ist leer.");
+    const doc = pixelate(d, n, small ? "point" : "fill", blocks);
+    beforeOpen();
+    openWindow(doc, `${w.title} verpixelt`);
+    return small ? `Verpixelt: ein Punkt je ${n} × ${n}-Block, ${blocks.size} Blöcke.` : `Verpixelt in ${n} × ${n}-Blöcken, ${blocks.size} Blöcke gefüllt.`;
   }
   var lastAnalysis = null;
   function analyze2() {
@@ -1293,6 +1483,86 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
       list.append(row);
     }
     showPanel("anaPanel");
+  }
+  var scriptImage = null;
+  var scriptRunning = false;
+  function abortScriptImage() {
+    if (!scriptImage) return;
+    const s = scriptImage;
+    scriptImage = null;
+    $("scriptWait").hidden = true;
+    s.reject(new Error("Die Bildauswahl wurde abgebrochen."));
+  }
+  function scriptLog(kind, msg) {
+    const log = $("scriptLog");
+    const line = document.createElement("div");
+    line.textContent = (kind === "error" ? "Fehler: " : "") + msg;
+    if (kind === "error") line.className = "err";
+    log.append(line);
+    log.scrollTop = log.scrollHeight;
+  }
+  async function runScriptUi() {
+    if (scriptRunning) return;
+    let target = active;
+    $("scriptLog").textContent = "";
+    if (!target) {
+      scriptLog("error", "Es ist kein Grid geöffnet.");
+      return;
+    }
+    const grid = () => {
+      if (!wins.includes(target)) throw new Error("Das Ziel-Grid wurde geschlossen.");
+      return target;
+    };
+    const host = {
+      showGrid: (on) => {
+        const w = grid();
+        w.history.present = { ...w.history.present, showGrid: on };
+        refresh();
+      },
+      setGridDistance: (n) => {
+        if (n < 1 || n > MAX_DISTANCE) throw new Error(`Der Rasterabstand muss zwischen 1 und ${MAX_DISTANCE} liegen.`);
+        zoomTo(grid(), n);
+      },
+      showMegaPixel: (on) => {
+        grid().mega.show = on;
+        refresh();
+      },
+      setMegaPixelSize: (n) => {
+        if (n < 2 || n > 200) throw new Error("Die Blockgröße muss zwischen 2 und 200 liegen.");
+        grid().mega.size = n;
+        refresh();
+      },
+      setCurrentGrid: (i) => {
+        if (i < 0 || i >= wins.length) throw new Error(`Ungültiger Grid-Index ${i}. Es gibt ${wins.length} Grid(s), also 0 bis ${wins.length - 1}.`);
+        target = wins[i];
+      },
+      analyze: () => {
+        const w = grid(), a = analyze(w.history.present, w.mega.size);
+        if (!a.total) throw new Error("Das Grid ist leer.");
+        return analysisText(w.history.present, a);
+      },
+      pixelate: (mode) => pixelateWindow(grid(), mode === "point"),
+      loadImage: (colors) => new Promise((resolve, reject) => {
+        scriptImage = { target: grid(), resolve, reject };
+        $("imgColors").value = String(Math.max(0, Math.min(MAX_IMPORT_LAYERS, colors)));
+        $("scriptWait").hidden = false;
+      })
+    };
+    scriptRunning = true;
+    $("scriptRun").disabled = true;
+    scriptLog("info", `Ziel: ${target.title}`);
+    try {
+      const r = await runScript($("scriptText").value, host, scriptLog);
+      scriptLog("info", r.ok ? `Fertig, ${r.commands} Befehl(e).` : `Abgebrochen nach ${r.commands} Befehl(en).`);
+    } finally {
+      scriptRunning = false;
+      $("scriptRun").disabled = false;
+      refresh();
+    }
+  }
+  function loadScriptText(text2) {
+    $("scriptText").value = text2;
+    showPanel("scriptPanel");
   }
   function setTool(t) {
     tool = t;
@@ -1334,7 +1604,7 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
   $("imgGo").onclick = () => void importPending();
   $("imgCancel").onclick = () => {
     pending = null;
-    showPanel(null);
+    showPanel(scriptImage ? "scriptPanel" : null);
   };
   $("mega").onchange = () => {
     if (active) {
@@ -1347,6 +1617,31 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     active.mega.size = Math.max(2, Math.min(200, Math.floor(Number($("megaSize").value) || 20)));
     refresh();
   };
+  $("script").onclick = () => showPanel($("scriptPanel").hidden ? "scriptPanel" : null);
+  $("scriptClose").onclick = () => showPanel(null);
+  $("scriptRun").onclick = () => void runScriptUi();
+  $("scriptHelp").onclick = () => {
+    $("scriptLog").textContent = "";
+    scriptLog("info", helpText());
+  };
+  $("scriptLoad").onclick = () => $("scriptFile").click();
+  $("scriptFile").onchange = async (e) => {
+    const input = e.target;
+    const f = input.files?.[0];
+    input.value = "";
+    if (f) {
+      loadScriptText(await f.text());
+      say(`${f.name} geladen.`);
+    }
+  };
+  $("scriptSave").onclick = () => void offer("Grids-Skript.txt", new Blob([$("scriptText").value], { type: "text/plain" }));
+  $("scriptSample").onchange = (e) => {
+    const sel = e.target;
+    if (sel.value) $("scriptText").value = SAMPLES[sel.value];
+    sel.value = "";
+  };
+  $("scriptPick").onclick = () => $("imgFile").click();
+  $("scriptAbort").onclick = abortScriptImage;
   $("pixelate").onclick = () => pix ? showPanel(null) : openPixPanel();
   $("pixGo").onclick = pixelate2;
   $("pixCancel").onclick = () => showPanel(null);
@@ -1389,6 +1684,8 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
   window.addEventListener("keydown", (e) => {
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
+    const el = e.target;
+    if (k !== "escape" && (el.tagName === "TEXTAREA" || el.tagName === "INPUT" && ["text", "number"].includes(el.type))) return;
     if (mod && k === "z") {
       e.preventDefault();
       undo(e.shiftKey);
@@ -1438,6 +1735,39 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
     downloads = await claude.use("downloads");
     const desktop = await claude.use("desktop");
     desktop?.app?.dock.setIcon(icon()).catch(() => {
+    });
+    desktop?.Menu?.setApplicationMenu([
+      { label: "Datei", submenu: [
+        { label: "Neues Grid", accelerator: "CmdOrCtrl+N", click: () => openWindow(newDoc()) },
+        { label: "Öffnen … (⌘O)", click: () => $("file").click() },
+        { label: "Bild … (Umschalt+⌘O)", accelerator: "CmdOrCtrl+Shift+O", click: () => $("imgFile").click() },
+        { type: "separator" },
+        { label: "Speichern (⌘S)", click: () => void save() },
+        { label: "Als PNG exportieren …", accelerator: "CmdOrCtrl+E", click: () => showPanel("pngPanel") }
+      ] },
+      { role: "editMenu" },
+      { label: "Grid", submenu: [
+        { label: "Rückgängig (⌘Z)", click: () => undo(false) },
+        { label: "Wiederholen (Umschalt+⌘Z)", click: () => undo(true) },
+        { type: "separator" },
+        { label: "Zu 0,0 (⌘0)", click: resetView },
+        { label: "MegaPixel ein/aus", click: () => {
+          if (active) {
+            active.mega.show = !active.mega.show;
+            refresh();
+          }
+        } },
+        { label: "Verpixeln …", click: () => pix ? showPanel(null) : openPixPanel() },
+        { label: "Analyse", click: analyze2 }
+      ] },
+      { label: "Skript", submenu: [
+        { label: "Skript …", accelerator: "CmdOrCtrl+Shift+R", click: () => showPanel("scriptPanel") },
+        { label: "Skript ausführen", accelerator: "CmdOrCtrl+R", click: () => {
+          showPanel("scriptPanel");
+          void runScriptUi();
+        } }
+      ] }
+    ]).catch(() => {
     });
   })();
 })();

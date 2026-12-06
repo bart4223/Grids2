@@ -39,6 +39,9 @@ main{position:relative;overflow:hidden;min-height:0;min-width:0}
 .panel label,.panel .row{display:flex;gap:6px;align-items:center}
 .panel p{margin:0;color:var(--muted)}
 .panel select,.panel input[type=number]{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:2px 4px}
+#scriptText{width:420px;max-width:60vw;font:12px ui-monospace,Menlo,monospace;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px;user-select:text;-webkit-user-select:text;resize:vertical}
+#scriptLog{max-height:160px;overflow:auto;font:12px ui-monospace,Menlo,monospace;white-space:pre-wrap;min-height:1.4em;user-select:text;-webkit-user-select:text}
+#scriptLog .err{color:#c0392b}
 #anaList{max-height:280px;overflow:auto;min-width:300px}
 .arow{display:grid;grid-template-columns:16px 1fr auto 44px;gap:8px;align-items:center;padding:1px 0}
 .arow span:nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums}
@@ -50,7 +53,7 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
 </head>
 <body>
 <nav>
-  <div><button id="newWin">Neues Grid</button><button id="open">Öffnen …</button><button id="imgOpen">Bild …</button><button id="save">Speichern</button><button id="png">PNG …</button><input id="file" type="file" multiple hidden><input id="imgFile" type="file" accept="image/*" hidden></div>
+  <div><button id="newWin">Neues Grid</button><button id="open">Öffnen …</button><button id="imgOpen">Bild …</button><button id="script">Skript …</button><button id="save">Speichern</button><button id="png">PNG …</button><input id="file" type="file" multiple hidden><input id="imgFile" type="file" accept="image/*" hidden></div>
   <div><button id="undo" title="Cmd+Z">Rückgängig</button><button id="redo" title="Umschalt+Cmd+Z">Wiederholen</button></div>
   <label>Raster <input id="zoom" type="range" min="1" max="64"><span id="zoomValue"></span></label>
   <label><input id="showGrid" type="checkbox"> Linien</label>
@@ -97,6 +100,14 @@ footer{grid-column:1/-1;padding:5px 16px;background:var(--panel);border-top:1px 
   <label><input id="pixSmall" type="checkbox"> 1 Punkt je Block (Ergebnis verkleinern)</label>
   <p id="pixInfo"></p>
   <div class="row"><button id="pixGo">Erstellen</button><button id="pixCancel">Abbrechen</button></div>
+</section>
+<section id="scriptPanel" class="panel" aria-label="Skript" hidden>
+  <strong>Skript</strong>
+  <textarea id="scriptText" rows="10" spellcheck="false" placeholder="Grid.SetGridDistance 2&#10;Grid.HideGrid&#10;Grid.ShowMegaPixel"></textarea>
+  <div class="row"><select id="scriptSample"><option value="">Beispiel …</option><option>AnalyzeGrid.asf</option><option>ImageImportWithCQ.asf</option></select><button id="scriptLoad">Laden …</button><button id="scriptSave">Speichern</button><input id="scriptFile" type="file" accept=".asf,.txt" hidden></div>
+  <div id="scriptWait" class="row" hidden><span>Das Skript wartet auf ein Bild.</span><button id="scriptPick">Bild wählen …</button><button id="scriptAbort">Abbrechen</button></div>
+  <div id="scriptLog" role="log"></div>
+  <div class="row"><button id="scriptRun">Ausführen</button><button id="scriptHelp">Befehle</button><button id="scriptClose">Schließen</button></div>
 </section>
 <section id="anaPanel" class="panel" aria-label="Analyse" hidden>
   <strong id="anaTitle"></strong>
